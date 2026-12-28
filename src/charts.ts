@@ -35,6 +35,15 @@ const gapFor = (points: { date: string }[]) => {
 	return Math.max(45, (steps[Math.floor(steps.length / 2)] ?? 0) * 6);
 };
 
+/** One that covers most of the chart tells nothing by its shade; the tooltip still names it. */
+export const isShaded = (band: { from: string; to: string }, from: string, to: string) => {
+	if (band.to < from || band.from > to) return false;
+	return daysBetween(band.from < from ? from : band.from, band.to > to ? to : band.to) <= daysBetween(from, to) / 2;
+};
+
+/** Where the charts end: today, or the last value when nothing came in for a month. */
+export const chartEnd = (last: string, today: string) => (daysBetween(last, today) > 31 ? last : today);
+
 export function lineChart(parent: HTMLElement, all: Point[], options: ChartOptions): void {
 	const inside = (list: Point[]) => thin(list.filter((p) => p.date >= options.from && p.date <= options.to));
 	const points = inside(all);
@@ -70,7 +79,7 @@ export function lineChart(parent: HTMLElement, all: Point[], options: ChartOptio
 		grid.createSvg("text", { attr: { x: left - 8, y: y(v) + 4, "text-anchor": "end" } }).textContent = v.toLocaleString("en-US", { maximumFractionDigits: decimals });
 	}
 	for (const band of options.bands ?? []) {
-		if (band.to < options.from || band.from > options.to) continue;
+		if (!isShaded(band, options.from, options.to)) continue;
 		const a = x(band.from < options.from ? options.from : band.from);
 		const b = x(band.to > options.to ? options.to : band.to);
 		svg.createSvg("rect", { cls: "an-band", attr: { x: a, y: top, width: Math.max(2, b - a), height: height - top - bottom } });

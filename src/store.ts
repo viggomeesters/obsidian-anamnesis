@@ -6,10 +6,10 @@ import {
 	applyUpdate, CATEGORY, dateKey, headacheSummary, kindOf, medicationFromRegimen, parseUpdate, readText, samePerson, showDate, toComplaint, toMeasurement, toMedication, toPerson, updateText,
 	type Complaint, type Frontmatter, type HeadacheSummary, type LoggedUpdate, type Measurement, type Medication, type Person, type RecordKind, type UpdateInput,
 } from "./model.ts";
-import { complaintRecord, measurementLine, measurementRecord, packageName, recordText, slugify, type ComplaintInput, type NewRecord } from "./records.ts";
+import { complaintRecord, measurementLine, measurementRecord, packageName, readContext, recordText, slugify, type ComplaintInput, type NewRecord } from "./records.ts";
 import type { MetricKey } from "./metrics.ts";
 import { buildSeries, type DataRow, type SeriesMap } from "./series.ts";
-import { mergeRows, readRows, SOURCE_LABEL, writeRows, type Found, type Source } from "./trackers.ts";
+import { mergeRows, readAllRows, readRows, SOURCE_LABEL, writeRows, type Found, type Source } from "./trackers.ts";
 
 /** The dossier the plugin makes when none is set. */
 export const DOSSIER = "anamnesis";
@@ -159,9 +159,10 @@ export class Store {
 	trackers(person: string): TrackerFile[] {
 		return this.of("tracker", (path, fm) => {
 			const source = (Object.keys(SOURCE_LABEL) as Source[]).find((s) => s === fm.tracker);
-			const data = readText(fm.data);
-			if (!source || !data) return null;
-			return { path, person: readText(fm.person), source, data: `${path.slice(0, path.lastIndexOf("/"))}/${data}`, first: readText(fm.first), last: readText(fm.last), imported: readText(fm.imported) };
+			if (!source) return null;
+			const folder = path.slice(0, path.lastIndexOf("/") + 1);
+			const data = readText(fm.data) || `${path.slice(folder.length).replace(/\.md$/, "")}.csv`;
+			return { path, person: readText(fm.person), source, data: `${folder}${data}`, first: readText(fm.first), last: readText(fm.last), imported: readText(fm.imported) };
 		}).filter((t) => samePerson(t.person, person));
 	}
 
@@ -171,7 +172,14 @@ export class Store {
 		const known = this.rows.get(path);
 		if (known?.mtime === file.stat.mtime) return known.rows;
 		const mtime = file.stat.mtime;
-		const rows = readRows(await this.app.vault.cachedRead(file));
+		let rows: DataRow[];
+		try {
+			rows = readRows(await this.app.vault.cachedRead(file));
+		} catch (error) {
+			// One data file that cannot be read (not synced yet) must not hide the rest.
+			console.error("Anamnesis: could not read", path, error);
+			return [];
+		}
 		this.rows.set(path, { mtime, rows });
 		return rows;
 	}
@@ -181,23 +189,20 @@ export class Store {
 		return buildSeries(this.measurements(person), sources);
 	}
 
-	/** The updates in a complaint note, oldest first. */
-	async updates(path: string): Promise<LoggedUpdate[]> {
+	/** The background and the updates in a complaint note, oldest first. */
+	async story(path: string): Promise<{ context: string; updates: LoggedUpdate[] }> {
 		const file = this.app.vault.getFileByPath(path);
-		return file ? readBubbles(this.style, await this.app.vault.cachedRead(file)).map(parseUpdate) : [];
+		const content = file ? await this.app.vault.cachedRead(file) : "";
+		return { context: readContext(content), updates: readBubbles(this.style, content).map(parseUpdate) };
 	}
 
 	// ---------- Writing ----------
 
 	style: ActivityStyle = DEFAULT_STYLE;
 
-	private async loadStyle(): Promise<void> {
+	async loadStyle(): Promise<void> {
 		const { adapter } = this.app.vault;
 		this.style = styleFromProfile((await adapter.exists(PROFILE_PATH)) ? await adapter.read(PROFILE_PATH) : null);
-	}
-
-	async start(): Promise<void> {
-		await this.loadStyle();
 	}
 
 	private queue<T>(work: () => Promise<T>): Promise<T> {
@@ -281,21 +286,21 @@ export class Store {
 		return this.queue(async () => {
 			const today = dateKey(new Date());
 			const fields = { person: person.name, born: person.born, sex: person.sex, main: person.main };
+			if (this.people().some((p) => p.path !== person.path && samePerson(p.name, person.name))) throw new Error(`${person.name} is already here.`);
 			if (person.path) {
 				const old = this.people().find((p) => p.path === person.path);
+				// The records name the person: they follow a new name first, so a failure halfway can be tried again.
+				if (old && old.name !== person.name)
+					for (const [path, fm] of [...this.notes()])
+						if (kindOf(fm) && path !== person.path && samePerson(readText(fm.person), old.name)) await this.edit(path, (f) => void (f.person = person.name), "");
 				await this.edit(person.path, (fm) => {
 					for (const [key, value] of Object.entries(fields)) {
 						if (value === "" || value === false) delete fm[key];
 						else fm[key] = value;
 					}
 				}, "Details changed");
-				// The records name the person: they follow a new name.
-				if (old && old.name !== person.name)
-					for (const [path, fm] of [...this.notes()])
-						if (kindOf(fm) && path !== person.path && samePerson(readText(fm.person), old.name)) await this.edit(path, (f) => void (f.person = person.name), "");
 				return;
 			}
-			if (this.people().some((p) => samePerson(p.name, person.name))) throw new Error(`${person.name} is already here.`);
 			await this.create({ kind: "person", date: today, created: today, title: person.name, slug: slugify(`person ${person.name}`), fields: { ...fields, main: person.main || null }, bubbles: [{ date: today, time: clock(new Date()), text: `Records of ${person.name} start here.` }] });
 		});
 	}
@@ -325,11 +330,6 @@ export class Store {
 
 	update(path: string, input: UpdateInput): Promise<void> {
 		return this.queue(() => this.edit(path, (fm) => applyUpdate(fm, input, dateKey(new Date())), updateText(input)));
-	}
-
-	/** Ask again on another day, or never (empty). */
-	setCheckin(path: string, day: string): Promise<void> {
-		return this.queue(() => this.edit(path, (fm) => void (day ? (fm.checkin = day) : delete fm.checkin), ""));
 	}
 
 	addMeasurement(person: string, date: string, time: string, values: Partial<Record<MetricKey, number>>, note: string): Promise<TFile> {
@@ -385,11 +385,16 @@ export class Store {
 			const known = this.trackers(person).find((t) => t.source === found.source);
 			const csv = known ? this.app.vault.getFileByPath(known.data) : null;
 			if (known && !csv) throw new Error(`The data file ${known.data} is missing. Put it back or remove its note first.`);
-			const { rows, added, changed } = mergeRows(csv ? readRows(await this.app.vault.read(csv)) : [], found.rows);
+			let merged = mergeRows([], found.rows);
+			// Merged while writing, so a sync in between is not overwritten.
+			if (csv) await this.app.vault.process(csv, (text) => {
+				merged = mergeRows(readAllRows(text), found.rows);
+				return merged.added || merged.changed ? writeRows(merged.rows) : text;
+			});
+			const { rows, added, changed } = merged;
 			const fields = { first: rows[0].date, last: rows[rows.length - 1].date, days: new Set(rows.map((r) => r.date)).size, metrics: [...new Set(rows.map((r) => r.metric))].sort(), imported: today };
 			const line = `📥 ${label} export read · ${added.toLocaleString("en-US")} new values${changed ? `, ${changed.toLocaleString("en-US")} corrected` : ""} · ${showDate(fields.first)} – ${showDate(fields.last)}`;
 			if (known && csv) {
-				if (added || changed) await this.app.vault.modify(csv, writeRows(rows));
 				await this.edit(known.path, (fm) => void Object.assign(fm, fields), line);
 			} else {
 				await this.create(

@@ -28,7 +28,7 @@ One note per episode. Episodes with the same `complaint` of the same person are 
 | `checkin` | The day to ask how it is going |
 | `managed_in` | Another place that keeps the details |
 
-Updates are entries under `## Activity`, one callout each, starting with `Started`, `Better`, `Same`, `Worse`, `Gone`, `Flaring up` or `Calm`.
+The background, such as where an older complaint comes from, is text under `## Context`. Updates are entries under `## Activity`, one callout each, starting with `Started`, `Better`, `Same`, `Worse`, `Gone`, `Flaring up` or `Calm`.
 
 ## Measurement: `category: health-measurement`
 
@@ -40,7 +40,7 @@ Updates are entries under `## Activity`, one callout each, starting with `Starte
 
 ## Tracker: `category: health-tracker`
 
-One note per tracker per person: `person`, `tracker` (`oura`, `withings` or `other`), `first`, `last`, `days`, `metrics`, `imported`. The values are in a CSV with the same name next to it, with the columns `date,metric,value`: one value per day per metric. On a day with a value from more than one source, a measurement you typed goes first, then Oura, then Withings, then other data.
+One note per tracker per person: `person`, `tracker` (`oura`, `withings` or `other`), `data`, `first`, `last`, `days`, `metrics`, `imported`. The values are in the CSV that `data` names, next to the note (without `data`: the same name as the note), with the columns `date,metric,value`: one value per day per metric. On a day with a value from more than one source, a measurement you typed goes first, then Oura, then Withings, then other data.
 
 ## Metrics
 

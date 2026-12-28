@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
-import { mergeRows, parseCsv, readRows, readTrackerFiles, writeRows } from "../src/trackers.ts";
+import { mergeRows, parseCsv, readAllRows, readRows, readTrackerFiles, writeRows } from "../src/trackers.ts";
 import { average, bmi, buildSeries, thin, valueAt, waistToHeight, type DataRow } from "../src/series.ts";
 import { readZip } from "../src/zip.ts";
 import { toMeasurement } from "../src/model.ts";
@@ -71,7 +71,8 @@ test("a Withings zip: percentages from masses, the first weight of the day, heig
 		"account.csv": "email\nsomeone@example.com\n",
 	};
 	for (const method of [0, 8]) {
-		const { found, skipped } = await readTrackerFiles(readZip(zip(files, method)));
+		const unpacked = readZip(zip(files, method)).map((f) => (f.name === "account.csv" ? { ...f, text: () => Promise.reject(new Error("opened")) } : f));
+		const { found, skipped } = await readTrackerFiles(unpacked);
 		const at = (metric: string) => found[0].rows.find((r) => r.metric === metric)?.value;
 		assert.deepEqual([at("weight"), at("body_fat"), at("muscle"), at("height"), at("systolic"), at("pulse")], [90, 20, 70, 184, 129, 55]);
 		assert.equal(skipped, 1);
@@ -90,6 +91,19 @@ test("CSV: quotes, CRLF, bare JSON and an empty file", () => {
 	assert.deepEqual(parseCsv('a,b\r\n"x, y","line\nbreak"\r\n'), [{ a: "x, y", b: "line\nbreak" }]);
 	assert.deepEqual(parseCsv('a;b\n1;{"k": "v"}\n'), [{ a: "1", b: '{"k": "v"}' }]);
 	assert.deepEqual(parseCsv(""), []);
+});
+
+test("a CSV of your own: decimal commas count, unreadable values are reported", async () => {
+	const own = { name: "own.csv", loose: true, text: () => Promise.resolve("date;metric;value\n2026-03-14;weight;82,4\n2026-03-15;weight;heavy\n") };
+	const { found, skipped } = await readTrackerFiles([own]);
+	assert.deepEqual([found[0].rows, skipped], [[{ date: "2026-03-14", metric: "weight", value: 82.4 }], 1]);
+});
+
+test("a data file with a line that is not understood is not written again", () => {
+	assert.equal(readAllRows("date,metric,value\n2026-03-14,steps,5\n").length, 1);
+	assert.deepEqual(readAllRows(""), []);
+	for (const line of ["14-03-2026,steps,5", "2026-03-14,mood,5", "2026-03-14,steps,"]) assert.throws(() => readAllRows(`date,metric,value\n${line}\n`), /Line 2/);
+	assert.throws(() => readAllRows("date,metric,value,note\n2026-03-14,steps,5,x\n"), /Line 2/);
 });
 
 test("importing again adds and corrects, and never drops a known day", () => {

@@ -1,7 +1,7 @@
 import { Modal, Notice, setIcon, type App } from "obsidian";
 import type Anamnesis from "./main.ts";
 import {
-	ageOn, answersFor, COURSE_HELP, COURSE_LABEL, COURSES, count, dateKey, firstDay, isDay, isPartialDate, nextCheckin, readNumber, samePerson, showDate, UPDATE_INFO,
+	answersFor, COURSE_HELP, COURSE_LABEL, COURSES, count, dateKey, firstDay, isAdult, isDay, isPartialDate, lastDay, nextCheckin, readNumber, samePerson, showDate, UPDATE_INFO,
 	type Complaint, type Course, type Measurement, type Medication, type Person, type Update,
 } from "./model.ts";
 import { FITNESS_TESTS, inRange, METRICS, metric, type MetricKey } from "./metrics.ts";
@@ -12,6 +12,8 @@ import { MAX_FILE, readZip, type SourceFile } from "./zip.ts";
 /** A dialog with a form: one save button, saving once, and staying open when saving fails. */
 abstract class FormModal extends Modal {
 	private busy = false;
+	/** Saves the form as it is drawn now. */
+	private submit: () => void = () => undefined;
 
 	constructor(
 		app: App,
@@ -22,6 +24,10 @@ abstract class FormModal extends Modal {
 
 	onOpen(): void {
 		this.modalEl.addClass("an-modal");
+		this.scope.register(["Mod"], "Enter", () => {
+			this.submit();
+			return false;
+		});
 		this.draw();
 	}
 
@@ -50,15 +56,12 @@ abstract class FormModal extends Modal {
 				submit.disabled = false;
 			}
 		};
-		this.scope.register(["Mod"], "Enter", () => {
-			void run();
-			return false;
-		});
+		this.submit = () => void run();
 	}
 
 	/** Which person it is for; only asked when there are more. */
-	protected personField(current: string, onPick: (name: string) => void): void {
-		const people = this.plugin.store.people();
+	protected personField(current: string, onPick: (name: string) => void, among = this.plugin.store.people()): void {
+		const people = among;
 		if (people.length < 2) return;
 		chips(field(this.contentEl, "Who"), people.map((p) => ({ value: p.name, label: p.name })), current, "Who", onPick);
 	}
@@ -67,9 +70,12 @@ abstract class FormModal extends Modal {
 export class PersonModal extends FormModal {
 	private readonly person: Omit<Person, "path"> & { path?: string };
 	private height = "";
+	/** The name before this dialog. */
+	private readonly known: string;
 
 	constructor(app: App, plugin: Anamnesis, person?: Person) {
 		super(app, plugin);
+		this.known = person?.name ?? "";
 		this.person = person ? { ...person } : { name: "", born: "", sex: "", main: plugin.store.people().length === 0 };
 	}
 
@@ -85,7 +91,9 @@ export class PersonModal extends FormModal {
 			if (person.born && person.born > dateKey(new Date())) return "The date of birth lies in the future.";
 			const height = this.height ? readNumber(this.height) : null;
 			if (this.height && (height === null || !inRange("height", height))) return "The height is a number in centimetres, such as 180.";
+			const { headachePerson } = this.plugin.settings;
 			await this.plugin.store.savePerson(person);
+			if (this.known && samePerson(headachePerson, this.known)) await this.plugin.saveSettings({ headachePerson: person.name });
 			if (height !== null) await this.plugin.store.addMeasurement(person.name, dateKey(new Date()), "", { height }, "");
 			this.plugin.choosePerson(person.name);
 			return null;
@@ -139,7 +147,11 @@ export class ComplaintModal extends FormModal {
 		input.setAttribute("list", "an-known-complaints");
 		if (!this.complaint) {
 			input.addEventListener("change", () => {
-				if (this.prefill(this.name)) this.draw();
+				if (!this.prefill(this.name)) return;
+				// Changed in place: a new drawing would swallow the click that left this field.
+				kind.findAll(".an-chip").forEach((chip, i) => chip.setAttribute("aria-pressed", String(COURSES[i] === this.course)));
+				help.setText(COURSE_HELP[this.course]);
+				area.value = this.area;
 			});
 		}
 		const kind = field(contentEl, "What kind");
@@ -167,7 +179,7 @@ export class ComplaintModal extends FormModal {
 			if (firstDay(this.started) > today) return "The start lies in the future.";
 			const base = { name: this.name, course: this.course, area: this.area, started: this.started, managedIn: this.managedIn };
 			if (this.complaint) {
-				if (this.complaint.ended && firstDay(this.started) > this.complaint.ended) return "The start lies after the end.";
+				if (this.complaint.ended && firstDay(this.started) > lastDay(this.complaint.ended)) return "The start lies after the end.";
 				await this.plugin.store.editComplaint(this.complaint, base);
 				return null;
 			}
@@ -175,7 +187,7 @@ export class ComplaintModal extends FormModal {
 			if (open) {
 				new Notice(`${open.name} is already here. Add an update instead.`);
 				this.close();
-				new UpdateModal(this.app, this.plugin, open).open();
+				new UpdateModal(this.app, this.plugin, open, undefined, this.severity, this.text).open();
 				return null;
 			}
 			await this.plugin.store.addComplaint({ person: this.person, ...base, severity: this.severity, text: this.text, checkin: nextCheckin("started", this.severity, this.course === "chronic" ? today : this.started, today) });
@@ -189,11 +201,9 @@ export class ComplaintModal extends FormModal {
 /** How is it going: one tap on the answer, details when wanted. */
 export class UpdateModal extends FormModal {
 	private update: Update;
-	private severity: number | null = null;
-	private text = "";
 	private ended = dateKey(new Date());
 
-	constructor(app: App, plugin: Anamnesis, private readonly complaint: Complaint, update?: Update) {
+	constructor(app: App, plugin: Anamnesis, private readonly complaint: Complaint, update?: Update, private severity: number | null = null, private text = "") {
 		super(app, plugin);
 		this.update = update ?? (complaint.status === "active" ? "same" : answersFor(complaint)[0]);
 	}
@@ -247,7 +257,8 @@ export class MeasureModal extends FormModal {
 		const { contentEl } = this;
 		this.setTitle(this.measurement ? "Correct a measurement" : this.fitness ? "Fitness test" : "Add a measurement");
 		if (this.fitness && !this.measurement) contentEl.createEl("p", { cls: "an-field-help", text: "Seven short tests, twice a year. Skip what you cannot do today." });
-		if (!this.measurement) this.personField(this.person, (v) => (this.person = v));
+		const people = this.plugin.store.people().filter((p) => !this.fitness || isAdult(p.born, dateKey(new Date())));
+		if (!this.measurement) this.personField(this.person, (v) => (this.person = v), people);
 		dateField(field(contentEl, "When"), this.date, this.measurement ? [] : [0, 1], false, (v) => (this.date = v));
 		const keys = this.measurement ? METRICS.filter((m) => m.manual || this.typed.has(m.key)).map((m) => m.key) : this.fitness ? FITNESS_KEYS : BODY_KEYS;
 		const grid = contentEl.createDiv({ cls: this.fitness ? "an-tests" : "an-inputs" });
@@ -313,8 +324,9 @@ export class MedicationModal extends FormModal {
 		this.footer("Save", async () => {
 			if (!med.name) return "Fill in a name.";
 			if (!isPartialDate(med.started)) return "Fill in since when: a day, a month (2024-06) or a year (2019).";
+			if (firstDay(med.started) > dateKey(new Date())) return "The start lies in the future.";
 			if (med.ended && !isPartialDate(med.ended)) return "The stop date is not a date.";
-			if (med.ended && firstDay(med.ended) < firstDay(med.started)) return "The stop date lies before the start.";
+			if (med.ended && lastDay(med.ended) < firstDay(med.started)) return "The stop date lies before the start.";
 			await this.plugin.store.saveMedication(med);
 			return null;
 		});
@@ -395,7 +407,7 @@ export class ImportModal extends FormModal {
 			for (const file of files) {
 				if (file.size > MAX_FILE * 2) throw new Error(`${file.name} is too large.`);
 				if (/\.zip$/i.test(file.name)) sources.push(...readZip(await file.arrayBuffer()));
-				else sources.push({ name: file.name, text: () => file.text() });
+				else sources.push({ name: file.name, loose: true, text: () => file.text() });
 			}
 			const { found, skipped } = await readTrackerFiles(sources);
 			this.found = found;
@@ -430,11 +442,6 @@ export class BriefModal extends Modal {
 	onClose(): void {
 		this.contentEl.empty();
 	}
-}
-
-export function isAdult(person: Person | undefined, today: string): boolean {
-	const age = person ? ageOn(person.born, today) : null;
-	return age === null || age >= 18;
 }
 
 export function findPerson(people: Person[], name: string): Person | undefined {

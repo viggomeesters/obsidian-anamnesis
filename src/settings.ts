@@ -20,7 +20,7 @@ export function normalizeSettings(data: unknown): Settings {
 
 const FOLDER_DESC = "Where new records go. Leave it empty and the first record makes an Anamnesis folder. Records that exist stay where they are and are always found.";
 const ASK_DESC = "When you open the vault, ask how an open complaint is going if it is time to. At most once a day per complaint.";
-const HEADACHE_DESC = "If you use the Headache Diary plugin: whose diary it is. Its headache days and preventive medication are shown with that person. Empty means the main person.";
+const HEADACHE_DESC = "If you use the Headache Diary plugin with Bubble Vault: whose diary it is. Its headache days and preventive medication are shown with that person. Empty means the main person.";
 
 /** From Obsidian 1.13 the tab comes from getSettingDefinitions(); before that, from display(). */
 export class AnamnesisSettingTab extends PluginSettingTab {

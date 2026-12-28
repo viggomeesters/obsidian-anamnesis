@@ -2,7 +2,7 @@
 // recognized by name and by their columns; everything else in an export (raw
 // heart rate, account details, serial numbers) is not opened.
 import { inRange, isMetric, type MetricKey } from "./metrics.ts";
-import { isDay } from "./model.ts";
+import { isDay, readNumber } from "./model.ts";
 import type { DataRow } from "./series.ts";
 import type { SourceFile } from "./zip.ts";
 
@@ -58,7 +58,8 @@ export function parseCsv(input: string): Record<string, string>[] {
 	return rows.map((cells) => Object.fromEntries(header.map((h, n) => [h, cells[n] ?? ""])));
 }
 
-const num = (text: string | undefined): number => (text === undefined || text.trim() === "" ? NaN : Number(text));
+/** A number as people and programs write it, also with a decimal comma. */
+const num = (text: string | undefined): number => readNumber(text) ?? NaN;
 
 function jsonField(text: string | undefined, key: string): number {
 	try {
@@ -154,7 +155,7 @@ const READERS: Reader[] = [
 		name: /\.csv$/i,
 		columns: ["date", "metric", "value"],
 		read(r, put) {
-			if (isMetric(r.metric)) put(r.date, r.metric, num(r.value));
+			if (isMetric(r.metric) && r.value.trim()) put(r.date, r.metric, readNumber(r.value) ?? Infinity);
 		},
 	},
 ];
@@ -171,7 +172,8 @@ export async function readTrackerFiles(files: SourceFile[]): Promise<{ found: Fo
 	const days = new Map<Source, { values: Map<string, DataRow>; files: string[] }>();
 	let skipped = 0;
 	for (const f of files) {
-		const readers = READERS.filter((r) => r.name.test(f.name));
+		// A CSV of your own is only looked for in a file chosen by itself: a zip can hold account files.
+		const readers = READERS.filter((r) => r.name.test(f.name) && (r.source !== "other" || f.loose));
 		if (!readers.length || f.name.includes("__MACOSX/")) continue;
 		const records = parseCsv(await f.text());
 		const reader = records.length ? readers.find((r) => r.columns.every((c) => c in records[0])) : undefined;
@@ -226,10 +228,21 @@ export function writeRows(rows: DataRow[]): string {
 	return `date,metric,value\n${rows.map((r) => `${r.date},${r.metric},${r.value}\n`).join("")}`;
 }
 
+const readRow = (r: Record<string, string>): DataRow | null => {
+	const value = num(r.value);
+	return isDay(r.date ?? "") && isMetric(r.metric ?? "") && inRange(r.metric as MetricKey, value) ? { date: r.date, metric: r.metric as MetricKey, value } : null;
+};
+
 /** The rows of a data file the plugin wrote (or that has its columns). */
 export function readRows(text: string): DataRow[] {
-	return parseCsv(text).flatMap((r) => {
-		const value = num(r.value);
-		return isDay(r.date ?? "") && isMetric(r.metric ?? "") && inRange(r.metric as MetricKey, value) ? [{ date: r.date, metric: r.metric as MetricKey, value }] : [];
+	return parseCsv(text).flatMap((r) => readRow(r) ?? []);
+}
+
+/** The same, for a file that is about to be written again: anything not understood would be lost, so it is refused. */
+export function readAllRows(text: string): DataRow[] {
+	return parseCsv(text).map((r, i) => {
+		const row = Object.keys(r).length === 3 ? readRow(r) : null;
+		if (!row) throw new Error(`Line ${i + 2} of the data file is not a date, metric and value that Anamnesis knows. Correct it first; nothing was changed.`);
+		return row;
 	});
 }

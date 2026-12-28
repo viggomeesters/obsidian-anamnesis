@@ -90,6 +90,12 @@ export function recordText(place: Place, record: NewRecord): string {
 	return out;
 }
 
+/** The text under `## Context` of a record, with links as plain words. */
+export function readContext(content: string): string {
+	const text = /^## Context[ \t]*\r?\n([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(content)?.[1] ?? "";
+	return text.replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").trim();
+}
+
 export interface ComplaintInput {
 	person: string;
 	name: string;

@@ -40,7 +40,7 @@ Commands: *Open*, *Log a complaint*, *Ask how it is going now*, *Add a measureme
 
 ### When it asks
 
-A new complaint is asked about after a few days, sooner when it is severe, and less often the longer it lasts. A chronic complaint is asked about while it flares up. A complaint is asked about at most once a day on each device, and you can turn the questions off in the settings.
+A new complaint is asked about after a few days, sooner when it is severe, and less often the longer it lasts. A chronic complaint is asked about while it flares up. A complaint is asked about at most once a day on each device; when Anamnesis is open, the question is in the overview instead. You can turn the questions off in the settings.
 
 ### Dates you no longer know
 
@@ -50,7 +50,7 @@ A start or end can be a day, a month (`2023-03`) or only a year (`2016`). Anamne
 
 - **Oura**: ask for an export of your data under your account on the Oura website.
 - **Withings**: download your data in the app, under your profile.
-- **Anything else**: a CSV with the columns `date,metric,value`, for example `2026-03-14,weight,82.4`. The metric names are in [docs/data-format.md](docs/data-format.md).
+- **Anything else**: a CSV by itself, not in a zip, with the columns `date,metric,value`, for example `2026-03-14,weight,82.4`. The metric names are in [docs/data-format.md](docs/data-format.md).
 
 Anamnesis opens only the files it knows by name and columns. Account details and serial numbers in an export are not read, and the zip is not kept.
 
@@ -60,7 +60,7 @@ Every record is one note, found by its `category` property and not by its folder
 
 With [Bubble Vault](https://github.com/viggomeesters/obsidian-bubble-vault) the records are event packages in an *Anamnesis* dossier with your vault's own style, and every update is a chat bubble. Without it they are ordinary notes.
 
-If you use [Headache Diary](https://github.com/viggomeesters/obsidian-headache-diary), your headache days and preventive medication show up here. They stay in the diary; Anamnesis only reads them.
+If you use [Headache Diary](https://github.com/viggomeesters/obsidian-headache-diary), your headache days and preventive medication show up here, when the diary keeps its days as Bubble Vault events. They stay in the diary; Anamnesis only reads them.
 
 ## Settings
 

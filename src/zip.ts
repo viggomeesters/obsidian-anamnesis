@@ -4,6 +4,8 @@
 
 export interface SourceFile {
 	name: string;
+	/** Chosen by itself, not from a zip. */
+	loose?: boolean;
 	text(): Promise<string>;
 }
 

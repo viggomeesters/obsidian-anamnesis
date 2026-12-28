@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-	addDays, ageOn, answersFor, applyUpdate, daysBetween, dueCheckins, episodeDays, groupComplaints, headacheSummary, isPartialDate, lastDay,
+	addDays, ageOn, answersFor, applyUpdate, daysBetween, dueCheckins, episodeDays, groupComplaints, headacheSummary, isAdult, isPartialDate, lastDay,
 	medicationFromRegimen, nextCheckin, parseUpdate, showAge, showDuration, showPeriod, toComplaint, toMeasurement, updateText, type Complaint, type Frontmatter,
 } from "../src/model.ts";
 
@@ -39,7 +39,7 @@ test("gone closes a complaint with the day it was over", () => {
 });
 
 test("an end before the start or in the future is refused and changes nothing about the status", () => {
-	for (const ended of ["2026-11-01", "2026-12-05", "2026-1"]) {
+	for (const ended of [undefined, "", "2026-11-01", "2026-12-05", "2026-1"]) {
 		const props = fm();
 		assert.throws(() => applyUpdate(props, { update: "gone", severity: null, text: "", ended }, "2026-11-30"));
 		assert.equal(props.status, "active");
@@ -89,6 +89,10 @@ test("a bubble reads back as the update that wrote it; typed text is a note", ()
 	const line = updateText({ update: "worse", severity: 6, text: "Radiates to the arm" });
 	assert.deepEqual(parseUpdate({ date: "2026-11-10", time: "08:00", text: line }), { date: "2026-11-10", time: "08:00", update: "worse", line: "Worse · 6/10", severity: 6, text: "Radiates to the arm" });
 	assert.equal(parseUpdate({ date: "2026-11-10", time: null, text: "Just text" }).text, "Just text");
+});
+
+test("an adult is certainly eighteen, also with only a year of birth; no date counts as adult", () => {
+	assert.deepEqual(["2008-12-28", "2008-12-29", "2008", "2007", "2019", ""].map((born) => isAdult(born, "2026-12-28")), [true, false, false, true, false, true]);
 });
 
 test("measurements keep only numbers; a decimal comma counts", () => {

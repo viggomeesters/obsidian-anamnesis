@@ -184,7 +184,7 @@ button.an-card-top {
 	box-shadow: none;
 }
 
-button.an-card.is-plain { box-shadow: none; }
+button.an-card.is-plain { box-shadow: none; background-color: var(--background-primary-alt); }
 button.an-card-top:hover,
 button.an-card.is-plain:hover { background-color: var(--background-modifier-hover); }
 
@@ -439,3 +439,4 @@ button.an-answer[aria-pressed="true"] { border-color: var(--an-ink); background-
 
 .an-section > .an-sub { margin-bottom: var(--size-4-2); }
 .an-chips + .an-sub { margin-top: var(--size-4-2); }
+.an-context { margin: var(--size-4-3) 0; color: var(--text-muted); font-size: var(--font-ui-small); white-space: pre-wrap; overflow-wrap: anywhere; }

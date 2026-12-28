@@ -1,6 +1,6 @@
 // The domain rules: people, complaints, measurements and medication as read
 // from the properties of their notes. No Obsidian in here, so Node tests it.
-import { METRICS, type MetricKey } from "./metrics.ts";
+import { inRange, METRICS, type MetricKey } from "./metrics.ts";
 
 export type Frontmatter = Record<string, unknown>;
 
@@ -140,6 +140,11 @@ export function ageOn(born: string, day: string): number | null {
 }
 
 /** `33 years`, or months for a child under two. */
+/** Eighteen or older; a date of birth that is not known counts as an adult. */
+export function isAdult(born: string, today: string): boolean {
+	return !born || lastDay(born) <= `${Number(today.slice(0, 4)) - 18}${today.slice(4)}`;
+}
+
 export function showAge(born: string, day: string): string {
 	const age = ageOn(born, day);
 	if (age === null) return "";
@@ -265,8 +270,8 @@ export function applyUpdate(fm: Frontmatter, input: UpdateInput, today: string):
 	if (update === "note") return;
 	fm.trend = update;
 	if (update === "gone") {
-		const ended = input.ended || today;
-		if (!isPartialDate(ended)) throw new Error("The end date is not a date.");
+		const ended = input.ended ?? "";
+		if (!isPartialDate(ended)) throw new Error("Fill in since when it is gone: a day, a month (2024-06) or a year (2019).");
 		if (firstDay(ended) > today) throw new Error("The end date lies in the future.");
 		if (lastDay(ended) < firstDay(now.started)) throw new Error("The end date lies before the start.");
 		fm.status = "resolved";
@@ -386,7 +391,7 @@ export function toMeasurement(path: string, fm: Frontmatter): Measurement | null
 	const values: Partial<Record<MetricKey, number>> = {};
 	for (const m of METRICS) {
 		const value = readNumber(fm[m.key]);
-		if (value !== null) values[m.key] = value;
+		if (value !== null && inRange(m.key, value)) values[m.key] = value;
 	}
 	const time = readText(fm.time);
 	return { path, person: readText(fm.person), date, time: /^\d{2}:\d{2}$/.test(time) ? time : "", values };
@@ -414,7 +419,7 @@ export function toMedication(path: string, fm: Frontmatter): Medication | null {
 }
 
 export function inUse(m: Medication, today: string): boolean {
-	return firstDay(m.started) <= today && (!m.ended || lastDay(m.ended) >= today);
+	return firstDay(m.started) <= today && (!m.ended || firstDay(m.ended) > today);
 }
 
 /** Headache Diary's preventive changes (start, dose, stop) as periods of medication. */

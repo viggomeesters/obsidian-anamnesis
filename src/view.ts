@@ -1,10 +1,10 @@
 import { ItemView, Menu, setIcon, type WorkspaceLeaf } from "obsidian";
 import type Anamnesis from "./main.ts";
-import { lineChart, sparkline, type Band } from "./charts.ts";
+import { chartEnd, lineChart, sparkline, type Band } from "./charts.ts";
 import { insights, type Insight } from "./insights.ts";
-import { ComplaintModal, findPerson, ImportModal, isAdult, MeasureModal, MedicationModal, PersonModal, UpdateModal } from "./modals.ts";
+import { ComplaintModal, findPerson, ImportModal, MeasureModal, MedicationModal, PersonModal, UpdateModal } from "./modals.ts";
 import {
-	addDays, answersFor, dateKey, daysBetween, dueCheckins, episodeDays, firstDay, groupComplaints, inUse, lastDay, relativeDay, samePerson, showAge, showDate, showDuration, showPeriod, UPDATE_INFO,
+	addDays, answersFor, dateKey, daysBetween, dueCheckins, episodeDays, firstDay, groupComplaints, inUse, isAdult, lastDay, relativeDay, samePerson, showAge, showDate, showDuration, showPeriod, UPDATE_INFO,
 	type Complaint, type ComplaintGroup, type LoggedUpdate, type Medication, type Person,
 } from "./model.ts";
 import { FITNESS_TESTS, metric, METRICS, showMetric, type MetricKey } from "./metrics.ts";
@@ -93,7 +93,7 @@ export class AnamnesisView extends ItemView {
 		if (person) {
 			try {
 				const series = await store.series(person.name);
-				data = { person, adult: isAdult(person, today), today, complaints: store.complaints(person.name), medication: store.medication(person.name), series };
+				data = { person, adult: isAdult(person.born, today), today, complaints: store.complaints(person.name), medication: store.medication(person.name), series };
 			} catch (error) {
 				fail("Could not read the records", error);
 			}
@@ -207,7 +207,7 @@ export class AnamnesisView extends ItemView {
 				card.createDiv({ cls: "an-tile-label", text: "Headache, last 30 days" });
 				card.createDiv({ cls: "an-tile-value", text: `${headaches.headache} day${headaches.headache === 1 ? "" : "s"}` });
 				const change = headaches.headache - headaches.previous;
-				card.createDiv({ cls: "an-tile-sub", text: `${headaches.severe} severe · ${change === 0 ? "same as" : `${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than`} the 30 days before` });
+				card.createDiv({ cls: "an-tile-sub", text: `${headaches.severe} severe${headaches.previousLogged ? ` · ${change === 0 ? "same as" : `${Math.abs(change)} ${change > 0 ? "more" : "fewer"} than`} the 30 days before` : ""}` });
 				card.createDiv({ cls: "an-tile-link", text: "Open Headache Diary" });
 				card.addEventListener("click", () => void this.openHeadacheDiary());
 			}
@@ -337,13 +337,15 @@ export class AnamnesisView extends ItemView {
 
 	private async story(el: HTMLElement, c: Complaint, today: string): Promise<void> {
 		let updates: LoggedUpdate[] = [];
+		let context = "";
 		try {
-			updates = await this.plugin.store.updates(c.path);
+			({ updates, context } = await this.plugin.store.story(c.path));
 		} catch (error) {
 			fail("Could not read the note", error);
 		}
 		el.empty();
 		if (c.status !== "resolved") this.answers(el, c);
+		if (context) el.createDiv({ cls: "an-context", text: context });
 		const list = el.createDiv({ cls: "an-story" });
 		for (const u of [...updates].reverse()) {
 			const row = list.createDiv({ cls: ["an-story-row", `an-tone-${UPDATE_INFO[u.update].tone}`] });
@@ -468,10 +470,14 @@ export class AnamnesisView extends ItemView {
 			...keys.flatMap((key) => (series.get(key)?.length ? [{ key, label: metric(key).label, points: series.get(key) ?? [], show: (v: number) => showMetric(key, v) }] : [])),
 			...extra.filter((e) => e.points.length).map((e) => ({ key: null, ...e })),
 		];
+		if (!items.length) return;
+		const newest = items.map((item) => item.points[item.points.length - 1].date).sort().pop() ?? today;
+		const end = chartEnd(newest, today);
+		if (end !== today && this.range !== "all") body.createDiv({ cls: "an-sub", text: `Up to ${showDate(end)}, the last value.` });
 		const grid = body.createDiv({ cls: "an-charts" });
 		for (const item of items) {
 			const last = item.points[item.points.length - 1];
-			const from = this.range === "all" ? item.points[0].date : addDays(today, -Number(this.range));
+			const from = this.range === "all" ? item.points[0].date : addDays(end, -Number(this.range));
 			const el = grid.createDiv({ cls: "an-chart-card" });
 			const head = el.createDiv({ cls: "an-chart-head" });
 			const pressure = item.key === "systolic" ? series.get("diastolic") : undefined;
@@ -479,7 +485,7 @@ export class AnamnesisView extends ItemView {
 			head.createDiv({ cls: "an-chart-title", text: label });
 			const lower = pressure ? valueAt(pressure, last.date) : null;
 			head.createDiv({ cls: "an-sub", text: `${lower ? `${Math.round(last.value)}/` : ""}${lower ? showMetric("diastolic", lower.value) : item.show(last.value)} · ${showDate(last.date)}` });
-			lineChart(el, item.points, { label, show: item.show, from, to: this.range === "all" ? last.date : today, bands, second: pressure ? { points: pressure, label: "Lower" } : undefined });
+			lineChart(el, item.points, { label, show: item.show, from, to: this.range === "all" ? last.date : end, bands, second: pressure ? { points: pressure, label: "Lower" } : undefined });
 		}
 	}
 
@@ -572,7 +578,7 @@ export class AnamnesisView extends ItemView {
 			const section = this.section(body, title);
 			if (group === "recovery") {
 				this.rangePicker(section);
-				section.createDiv({ cls: "an-sub", text: "Shaded: a complaint was open." });
+				section.createDiv({ cls: "an-sub", text: "Shaded: a complaint was open. One that fills most of a chart is only named when you point at it." });
 			}
 			this.charts(section, data, keys);
 		}

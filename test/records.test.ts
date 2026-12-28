@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DEFAULT_STYLE, readBubbles } from "../src/activity.ts";
-import { complaintRecord, measurementRecord, recordText, slugify, yamlValue } from "../src/records.ts";
+import { complaintRecord, measurementRecord, readContext, recordText, slugify, yamlValue } from "../src/records.ts";
 import { insights } from "../src/insights.ts";
 import { briefText } from "../src/brief.ts";
 import { parseUpdate, toComplaint, toMedication } from "../src/model.ts";
@@ -75,4 +75,10 @@ test("the brief lists facts with their note; only the agent version carries inst
 	assert.match(text, /## Earlier\n\n- \*\*Knee\*\*/);
 	assert.ok(!text.includes("Do not give a diagnosis"));
 	assert.ok(briefText(input, true).includes("Do not give a diagnosis"));
+});
+
+test("the background reads back without link marks, and is empty when there is none", () => {
+	assert.equal(readContext("# A\n\n## Context\n\nFrom [[a/b|the old note]] and [[c]].\n\n## Activity\n\nx\n"), "From the old note and c.");
+	assert.equal(readContext("## Context\n\nLast"), "Last");
+	assert.equal(readContext("## Activity\n\nx\n"), "");
 });

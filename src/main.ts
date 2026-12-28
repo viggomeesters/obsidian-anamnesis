@@ -1,6 +1,6 @@
 import { Notice, Plugin, setIcon } from "obsidian";
-import { BriefModal, ComplaintModal, findPerson, ImportModal, isAdult, MeasureModal, MedicationModal, PersonModal, UpdateModal } from "./modals.ts";
-import { answersFor, dateKey, dueCheckins, showDuration, daysBetween, firstDay, UPDATE_INFO, type Complaint, type Person, type Update } from "./model.ts";
+import { BriefModal, ComplaintModal, findPerson, ImportModal, MeasureModal, MedicationModal, PersonModal, UpdateModal } from "./modals.ts";
+import { answersFor, dateKey, dueCheckins, isAdult, samePerson, showPeriod, UPDATE_INFO, type Complaint, type Person, type Update } from "./model.ts";
 import { AnamnesisSettingTab, normalizeSettings, type Settings } from "./settings.ts";
 import { Store } from "./store.ts";
 import { AnamnesisView, VIEW } from "./view.ts";
@@ -12,10 +12,13 @@ const ASKED = "anamnesis-asked";
 /** More questions at once would only be clicked away. */
 const MAX_QUESTIONS = 3;
 
+const stateOf = (c: Complaint) => [c.status, c.updated, c.trend, c.checkin, c.severity].join("|");
+
 export default class Anamnesis extends Plugin {
 	settings: Settings = normalizeSettings(null);
 	store!: Store;
-	private questions: Notice[] = [];
+	/** The questions on screen, by complaint, with what was known when they were asked. */
+	private readonly questions = new Map<string, { notice: Notice; el: HTMLElement; person: string; state: string }>();
 
 	async onload(): Promise<void> {
 		this.settings = normalizeSettings(await this.loadData());
@@ -33,7 +36,7 @@ export default class Anamnesis extends Plugin {
 		this.addCommand({ id: "log-complaint", name: "Log a complaint", callback: forPerson((p) => new ComplaintModal(this.app, this, p).open()) });
 		this.addCommand({ id: "check-in", name: "Ask how it is going now", callback: () => this.askNow() });
 		this.addCommand({ id: "add-measurement", name: "Add a measurement", callback: forPerson((p) => new MeasureModal(this.app, this, p, false).open()) });
-		this.addCommand({ id: "fitness-test", name: "Do the fitness test", callback: forPerson((p) => new MeasureModal(this.app, this, p, true).open()) });
+		this.addCommand({ id: "fitness-test", name: "Do the fitness test", callback: () => this.openFitnessTest() });
 		this.addCommand({ id: "add-medication", name: "Add medication", callback: forPerson((p) => new MedicationModal(this.app, this, p).open()) });
 		this.addCommand({ id: "import", name: "Import tracker data", callback: forPerson((p) => new ImportModal(this.app, this, p).open()) });
 		this.addCommand({ id: "brief", name: "Make a health brief", callback: forPerson((p) => void this.openBrief(p)) });
@@ -52,15 +55,18 @@ export default class Anamnesis extends Plugin {
 				this.askDue();
 			}),
 		);
+		this.register(this.store.onChange(() => this.hideAnswered()));
+		this.registerEvent(this.app.workspace.on("layout-change", () => this.hideInView()));
+		this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.hideInView()));
 		this.app.workspace.onLayoutReady(() => {
-			void this.store.start().then(() => this.askDue(), (error) => fail("Could not read the Bubble Vault profile", error));
+			void this.store.loadStyle().then(() => this.askDue(), (error) => fail("Could not read the Bubble Vault profile", error));
 		});
 		// A device that stays on for days asks again on a new day.
 		this.registerInterval(window.setInterval(() => this.askDue(), 60 * 60 * 1000));
 	}
 
 	onunload(): void {
-		for (const notice of this.questions) notice.hide();
+		for (const { notice } of this.questions.values()) notice.hide();
 		this.store.unload();
 	}
 
@@ -80,7 +86,9 @@ export default class Anamnesis extends Plugin {
 	}
 
 	choosePerson(name: string): void {
-		if (name !== this.settings.person) void this.saveSettings({ person: name });
+		if (name === this.settings.person) return;
+		void this.saveSettings({ person: name });
+		this.hideInView();
 	}
 
 	async openView(): Promise<void> {
@@ -88,6 +96,15 @@ export default class Anamnesis extends Plugin {
 		const leaf = workspace.getLeavesOfType(VIEW)[0] ?? workspace.getLeaf("tab");
 		await leaf.setViewState({ type: VIEW, active: true });
 		await workspace.revealLeaf(leaf);
+	}
+
+	private openFitnessTest(): void {
+		const today = dateKey(new Date());
+		const adults = this.store.people().filter((p) => isAdult(p.born, today));
+		const person = adults.find((p) => p.name === this.currentPerson()?.name) ?? adults[0];
+		if (person) new MeasureModal(this.app, this, person.name, true).open();
+		else if (this.store.people().length) new Notice("The fitness test is for adults.");
+		else new PersonModal(this.app, this).open();
 	}
 
 	async openBrief(name: string): Promise<void> {
@@ -99,8 +116,12 @@ export default class Anamnesis extends Plugin {
 			const medication = this.store.medication(person.name);
 			const series = await this.store.series(person.name);
 			const log = new Map<string, string[]>();
-			for (const c of complaints) log.set(c.path, (await this.store.updates(c.path)).filter((u) => u.text || u.update !== "started").map((u) => `${u.date}: ${[u.line, u.text].filter(Boolean).join(". ")}`));
-			const input = { person, complaints, medication, series, headaches: this.store.headaches(person.name, today), insights: insights({ complaints, medication, series, today, adult: isAdult(person, today) }), log, today };
+			for (const c of complaints) {
+				const { context, updates } = await this.store.story(c.path);
+				const lines = updates.filter((u) => u.text || u.update !== "started").map((u) => `${u.date}: ${[u.line, u.text].filter(Boolean).join(". ")}`);
+				log.set(c.path, context ? [context, ...lines] : lines);
+			}
+			const input = { person, complaints, medication, series, headaches: this.store.headaches(person.name, today), insights: insights({ complaints, medication, series, today, adult: isAdult(person.born, today) }), log, today };
 			new BriefModal(this.app, person.name, briefText(input, false), briefText(input, true)).open();
 		} catch (error) {
 			fail("Could not make the health brief", error);
@@ -119,16 +140,42 @@ export default class Anamnesis extends Plugin {
 		if (!this.settings.ask) return;
 		const today = dateKey(new Date());
 		const asked = this.asked(today);
-		const due = dueCheckins(this.store.complaints(), today).filter((c) => !asked.includes(c.path)).slice(0, MAX_QUESTIONS);
+		// One closed without an answer is no longer on screen.
+		for (const [path, { el }] of this.questions) if (!el.isConnected) this.questions.delete(path);
+		const due = dueCheckins(this.store.complaints(), today).filter((c) => !asked.includes(c.path) && !this.inView(c.person)).slice(0, Math.max(0, MAX_QUESTIONS - this.questions.size));
 		if (!due.length) return;
 		this.app.saveLocalStorage(ASKED, { day: today, paths: [...asked, ...due.map((c) => c.path)] });
 		for (const c of due) this.ask(c);
+	}
+
+	/** The view already asks about the person it shows; a notice would only cover it. */
+	private inView(person: string): boolean {
+		const current = this.currentPerson();
+		return !!current && samePerson(current.name, person) && this.app.workspace.getLeavesOfType(VIEW).some((leaf) => leaf.view.containerEl.isShown());
+	}
+
+	private hideInView(): void {
+		for (const [path, { notice, person }] of this.questions) {
+			if (!this.inView(person)) continue;
+			notice.hide();
+			this.questions.delete(path);
+		}
 	}
 
 	private askNow(): void {
 		const open = this.store.complaints().filter((c) => c.status === "active");
 		if (!open.length) new Notice("No open complaints.");
 		for (const c of open.slice(0, MAX_QUESTIONS)) this.ask(c);
+	}
+
+	/** Takes away a question that was answered in the view or on another device. */
+	private hideAnswered(): void {
+		const now = new Map(this.store.complaints().map((c) => [c.path, stateOf(c)]));
+		for (const [path, { notice, state }] of this.questions) {
+			if (now.get(path) === state) continue;
+			notice.hide();
+			this.questions.delete(path);
+		}
 	}
 
 	/** The question as a notice with the answers in it: one tap and it is saved. */
@@ -138,13 +185,14 @@ export default class Anamnesis extends Plugin {
 		const body = createFragment();
 		const el = body.createDiv({ cls: "an-ask" });
 		el.createDiv({ cls: "an-ask-title", text: `How is it: ${c.name}${more ? ` (${c.person})` : ""}?` });
-		el.createDiv({ cls: "an-ask-sub", text: [c.course === "chronic" ? "" : `Started ${showDuration(daysBetween(firstDay(c.started), today))} ago`, c.severity === null ? "" : `last ${c.severity}/10`].filter(Boolean).join(" · ") });
+		el.createDiv({ cls: "an-ask-sub", text: [showPeriod(c, today), c.severity === null ? "" : `last ${c.severity}/10`].filter(Boolean).join(" · ") });
 		const row = el.createDiv({ cls: "an-ask-row" });
 		const notice = new Notice(body, 0);
-		this.questions.push(notice);
+		this.questions.get(c.path)?.notice.hide();
+		this.questions.set(c.path, { notice, el, person: c.person, state: stateOf(c) });
 		const done = () => {
 			notice.hide();
-			this.questions = this.questions.filter((n) => n !== notice);
+			this.questions.delete(c.path);
 		};
 		for (const answer of answersFor(c)) {
 			const info = UPDATE_INFO[answer];

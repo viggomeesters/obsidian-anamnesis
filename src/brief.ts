@@ -25,7 +25,7 @@ export interface BriefInput {
 	series: SeriesMap;
 	headaches: HeadacheSummary | null;
 	insights: Insight[];
-	/** The notes under each complaint, newest last, by path. */
+	/** The background and notes under each complaint, newest last, by path. */
 	log: Map<string, string[]>;
 	today: string;
 }
@@ -58,7 +58,7 @@ export function briefText(input: BriefInput, forAgent: boolean): string {
 		if (!list.length) return;
 		lines.push(`## ${title}`, "");
 		for (const c of list) {
-			const details = [COURSE_LABEL[c.course].toLowerCase(), showPeriod(c, today), c.area, c.severity !== null && c.status === "active" ? `now ${c.severity}/10` : "", c.managedIn ? `details in ${c.managedIn}` : ""];
+			const details = [COURSE_LABEL[c.course].toLowerCase(), showPeriod(c, today), c.area, c.severity !== null && c.status === "active" ? `last ${c.severity}/10` : "", c.managedIn ? `details in ${c.managedIn}` : ""];
 			lines.push(`- **${c.name}**: ${details.filter(Boolean).join(", ")} (${link(c.path)})`);
 			for (const entry of input.log.get(c.path) ?? []) lines.push(`  - ${cell(entry)}`);
 		}
