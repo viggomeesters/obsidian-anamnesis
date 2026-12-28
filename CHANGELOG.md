@@ -1,0 +1,14 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+
+- Complaints that open, get updates and close: one-time, recurring and chronic, with a question when it is time to ask and a timeline over the years.
+- Measurements, a fitness test of seven parts, BMI and waist to height.
+- Import of Oura and Withings exports (zip or CSV) and of any CSV with `date,metric,value`.
+- Medication, facts worth a look, and a health brief for a doctor or an agent.
+- Several people in one vault.
+- Headache days and preventive medication read from Headache Diary.
