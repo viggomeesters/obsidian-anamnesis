@@ -4,7 +4,7 @@ Your health in one place, as notes you own. Log a complaint, and Anamnesis asks 
 
 ![The overview: a question about an open complaint with one-tap answers, open complaints, weight, sleep and heart rate, and facts worth a look](docs/images/overview-dark.png)
 
-> In development, not in the Obsidian community directory yet. Screenshots show an invented family. Changes are in the [changelog](CHANGELOG.md).
+> Tested on desktop (Linux); the narrow layout was tried in a window as wide as a phone, not on a phone. Not in the Obsidian community directory yet. Screenshots show an invented family. Changes are in the [changelog](CHANGELOG.md).
 
 ## Why
 
@@ -30,7 +30,11 @@ Anamnesis keeps records. It does not diagnose and gives no medical advice.
 
 ## Install
 
-Until it is in the community directory: build it (see *Development*) and copy `main.js`, `manifest.json` and `styles.css` to `<vault>/.obsidian/plugins/anamnesis/`, then turn it on under **Settings → Community plugins**.
+Until it is in the community directory, install it by hand:
+
+1. Download `main.js`, `manifest.json` and `styles.css` from the [latest release](https://github.com/viggomeesters/obsidian-anamnesis/releases/latest).
+2. Put them in `<vault>/.obsidian/plugins/anamnesis/`.
+3. Restart Obsidian and turn on **Anamnesis** under **Settings → Community plugins**.
 
 ## Use
 
@@ -85,7 +89,7 @@ npm ci
 ./scripts/check.sh
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Tests and screenshots use invented people only.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [how the screenshots are made](docs/screenshots.md). Tests and screenshots use invented people only. Report a security problem as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 

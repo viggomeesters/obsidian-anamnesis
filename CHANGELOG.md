@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-28
+
 ### Added
 
 - Complaints that open, get updates and close: one-time, recurring and chronic, with a question when it is time to ask and a timeline over the years.
