@@ -18,7 +18,7 @@ export default class Anamnesis extends Plugin {
 	settings: Settings = normalizeSettings(null);
 	store!: Store;
 	/** The questions on screen, by complaint, with what was known when they were asked. */
-	private readonly questions = new Map<string, { notice: Notice; el: HTMLElement; person: string; state: string }>();
+	private readonly questions = new Map<string, { notice: Notice; el: HTMLElement; person: string; state: string; byCommand: boolean }>();
 
 	async onload(): Promise<void> {
 		this.settings = normalizeSettings(await this.loadData());
@@ -155,19 +155,20 @@ export default class Anamnesis extends Plugin {
 	}
 
 	hideInView(): void {
-		for (const [path, { notice, person }] of this.questions) {
-			if (!this.inView(person)) continue;
+		for (const [path, { notice, person, byCommand }] of this.questions) {
+			// Asked for by command: those stay until they are answered.
+			if (byCommand || !this.inView(person)) continue;
 			notice.hide();
 			this.questions.delete(path);
 		}
 	}
 
 	private askNow(): void {
-		const open = this.store.complaints().filter((c) => c.status === "active");
+		const open = this.store.complaints().filter((c) => c.status === "active").sort((a, b) => a.updated.localeCompare(b.updated));
 		if (!open.length) new Notice("No open complaints.");
 		for (const { notice } of this.questions.values()) notice.hide();
 		this.questions.clear();
-		for (const c of open.slice(0, maxQuestions())) this.ask(c);
+		for (const c of open.slice(0, maxQuestions())) this.ask(c, true);
 	}
 
 	/** Takes away a question that was answered in the view or on another device. */
@@ -181,7 +182,7 @@ export default class Anamnesis extends Plugin {
 	}
 
 	/** The question as a notice with the answers in it: one tap and it is saved. */
-	private ask(c: Complaint): void {
+	private ask(c: Complaint, byCommand = false): void {
 		const today = dateKey(new Date());
 		const more = this.store.people().length > 1;
 		const body = createFragment();
@@ -191,7 +192,7 @@ export default class Anamnesis extends Plugin {
 		const row = el.createDiv({ cls: "an-ask-row" });
 		const notice = new Notice(body, 0);
 		this.questions.get(c.path)?.notice.hide();
-		this.questions.set(c.path, { notice, el, person: c.person, state: stateOf(c) });
+		this.questions.set(c.path, { notice, el, person: c.person, state: stateOf(c), byCommand });
 		const done = () => {
 			notice.hide();
 			this.questions.delete(c.path);
