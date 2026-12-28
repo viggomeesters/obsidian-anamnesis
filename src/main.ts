@@ -1,4 +1,4 @@
-import { Notice, Plugin, setIcon } from "obsidian";
+import { Notice, Platform, Plugin, setIcon } from "obsidian";
 import { BriefModal, ComplaintModal, findPerson, ImportModal, MeasureModal, MedicationModal, PersonModal, UpdateModal } from "./modals.ts";
 import { answersFor, dateKey, dueCheckins, isAdult, samePerson, showPeriod, UPDATE_INFO, type Complaint, type Person, type Update } from "./model.ts";
 import { AnamnesisSettingTab, normalizeSettings, type Settings } from "./settings.ts";
@@ -9,8 +9,8 @@ import { briefText } from "./brief.ts";
 import { fail } from "./ui.ts";
 
 const ASKED = "anamnesis-asked";
-/** More questions at once would only be clicked away. */
-const MAX_QUESTIONS = 3;
+/** More questions at once would only be clicked away, and cover a phone. */
+const maxQuestions = () => (Platform.isPhone ? 1 : 3);
 
 const stateOf = (c: Complaint) => [c.status, c.updated, c.trend, c.checkin, c.severity].join("|");
 
@@ -142,7 +142,7 @@ export default class Anamnesis extends Plugin {
 		const asked = this.asked(today);
 		// One closed without an answer is no longer on screen.
 		for (const [path, { el }] of this.questions) if (!el.isConnected) this.questions.delete(path);
-		const due = dueCheckins(this.store.complaints(), today).filter((c) => !asked.includes(c.path) && !this.inView(c.person)).slice(0, Math.max(0, MAX_QUESTIONS - this.questions.size));
+		const due = dueCheckins(this.store.complaints(), today).filter((c) => !asked.includes(c.path) && !this.inView(c.person)).slice(0, Math.max(0, maxQuestions() - this.questions.size));
 		if (!due.length) return;
 		this.app.saveLocalStorage(ASKED, { day: today, paths: [...asked, ...due.map((c) => c.path)] });
 		for (const c of due) this.ask(c);
@@ -167,7 +167,7 @@ export default class Anamnesis extends Plugin {
 		if (!open.length) new Notice("No open complaints.");
 		for (const { notice } of this.questions.values()) notice.hide();
 		this.questions.clear();
-		for (const c of open.slice(0, MAX_QUESTIONS)) this.ask(c);
+		for (const c of open.slice(0, maxQuestions())) this.ask(c);
 	}
 
 	/** Takes away a question that was answered in the view or on another device. */
