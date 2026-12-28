@@ -13,6 +13,7 @@ import {
 	type HeadacheSummary,
 	type Medication,
 	type Person,
+	isAdult,
 } from "./model.ts";
 import { average, latest, valueAt, waistToHeight, type SeriesMap } from "./series.ts";
 import { METRICS, showMetric } from "./metrics.ts";
@@ -88,7 +89,7 @@ export function briefText(input: BriefInput, forAgent: boolean): string {
 		const mean = average(points, addDays(last.date, -29), last.date);
 		return [`| ${m.label} | ${showMetric(m.key, last.value)} | ${last.date} | ${mean && mean.days >= 5 ? showMetric(m.key, mean.value) : ""} | ${ago(182)} | ${ago(365)} |`];
 	});
-	const ratio = latest(waistToHeight(series));
+	const ratio = isAdult(person.born, today) ? latest(waistToHeight(series)) : null;
 	if (ratio) rows.push(`| Waist to height | ${ratio.value.toFixed(2)} | ${ratio.date} | | | |`);
 	if (rows.length) lines.push("## Measurements", "", "| What | Last | Date | 30-day average | Half a year earlier | A year earlier |", "|---|---|---|---|---|---|", ...rows, "");
 

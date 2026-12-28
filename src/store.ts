@@ -255,7 +255,7 @@ export class Store {
 		const name = packageName(record.date, slug);
 		await this.makeFolder(`${folder}/${name}`);
 		for (const [file, content] of Object.entries(files(name))) await this.app.vault.create(`${folder}/${name}/${file}`, content);
-		const status = this.style.eventStatus || (this.app.vault.getFiles().some((f) => f.name === "vault-event-status.base") ? "vault-event-status.base#Wiki status" : "");
+		const status = this.style.eventStatus || (this.style.profile && this.app.vault.getFiles().some((f) => f.name === "vault-event-status.base") ? "vault-event-status.base#Wiki status" : "");
 		const base = adapter instanceof FileSystemAdapter ? adapter.getBasePath() : null;
 		const extra = record.kind === "tracker" ? { data: `${name}.csv` } : {};
 		return this.app.vault.create(`${folder}/${name}/${name}.md`, recordText({ style: this.style, folder, base, status }, { ...record, slug, fields: { ...record.fields, ...extra } }));

@@ -82,7 +82,8 @@ export function recordText(place: Place, record: NewRecord): string {
 	for (const [key, value] of Object.entries(record.fields)) if (value !== null && value !== undefined && value !== "" && !(Array.isArray(value) && !value.length)) props.push([key, value]);
 	let out = `---\n${props.map(([k, v]) => `${k}: ${yamlValue(v)}\n`).join("")}cssclasses:\n${style.eventCssclasses.map((c) => `  - ${c}\n`).join("")}---\n\n`;
 	out += `# ${record.title.replace(/\s+/g, " ").trim()}\n\n> [!navigation|shortcuts]\n> - [[${owner}|${style.back}]]\n`;
-	if (style.finder && place.base !== null) out += `> - [Finder](${finderUrl(place.base, `${folder}/${packageName(record.date, record.slug)}`)})\n`;
+	// The link holds the full path on disk, so it is only written where the vault is set up for it.
+	if (style.profile && style.finder && place.base !== null) out += `> - [Finder](${finderUrl(place.base, `${folder}/${packageName(record.date, record.slug)}`)})\n`;
 	out += `\n> [!event-owner]\n> **[[${owner}|${name.charAt(0).toUpperCase()}${name.slice(1)}]]**\n`;
 	if (place.status) out += `>\n> ![[${place.status}]]\n`;
 	if (record.context?.trim()) out += `\n## Context\n\n${record.context.trim()}\n`;

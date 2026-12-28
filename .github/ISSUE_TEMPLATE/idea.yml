@@ -1,0 +1,11 @@
+name: Idea
+description: Something Anamnesis cannot do yet
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do
+      description: The situation, and what you do now instead. Use invented examples; never paste your own health data.
+    validations:
+      required: true

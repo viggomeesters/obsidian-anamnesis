@@ -568,7 +568,7 @@ export class AnamnesisView extends ItemView {
 		const el = this.section(body, "Imported", { label: "Import a zip", run });
 		if (!files.length) {
 			const empty = el.createDiv({ cls: "an-empty" });
-			empty.createDiv({ text: "Upload the zip that Oura or Withings gives you. Do it again now and then; only new days are added." });
+			empty.createDiv({ text: "Upload the zip that Oura or Withings gives you. Do it again now and then: new days are added, and days the export changed are updated." });
 			button(empty, "Import tracker data", { cta: true, icon: "upload" }, run);
 			return;
 		}
