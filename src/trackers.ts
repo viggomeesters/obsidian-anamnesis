@@ -1,7 +1,7 @@
 // Turns the export of a tracker into rows of date, metric and value. Files are
 // recognized by name and by their columns; everything else in an export (raw
 // heart rate, account details, serial numbers) is not opened.
-import { inRange, isMetric, type MetricKey } from "./metrics.ts";
+import { inRange, isMetric, metric as metricOf, type MetricKey } from "./metrics.ts";
 import { isDay, readNumber } from "./model.ts";
 import type { DataRow } from "./series.ts";
 import type { SourceFile } from "./zip.ts";
@@ -15,11 +15,14 @@ function delimiterOf(text: string): string {
 	return first.split(";").length > first.split(",").length ? ";" : ",";
 }
 
+/** Set on a record whose line has more cells than the header: part of it would be lost. */
+const SURPLUS = "\n";
+
 /**
- * The rows of a CSV as records. A field counts as quoted only when it starts
+ * The cells of a CSV, line by line. A field counts as quoted only when it starts
  * with a quote: Oura writes bare JSON with quotes inside it.
  */
-export function parseCsv(input: string): Record<string, string>[] {
+function parseCells(input: string): string[][] {
 	const text = input.replace(/^\ufeff/, "");
 	const delimiter = delimiterOf(text);
 	const rows: string[][] = [];
@@ -54,12 +57,21 @@ export function parseCsv(input: string): Record<string, string>[] {
 		}
 	}
 	if (row.length) rows.push(row);
-	const header = (rows.shift() ?? []).map((h) => h.trim());
-	return rows.map((cells) => Object.fromEntries(header.map((h, n) => [h, cells[n] ?? ""])));
+	return rows;
 }
 
-/** A number as people and programs write it, also with a decimal comma. */
-const num = (text: string | undefined): number => readNumber(text) ?? NaN;
+/** The rows of a CSV as records by the names in its first line. */
+export function parseCsv(input: string): Record<string, string>[] {
+	const rows = parseCells(input);
+	const header = (rows.shift() ?? []).map((h) => h.trim());
+	return rows.map((cells) => Object.fromEntries([...header.map((h, n) => [h, cells[n] ?? ""]), ...(cells.length > header.length ? [[SURPLUS, "1"]] : [])]) as Record<string, string>);
+}
+
+/** A number as people and programs write it, also with a decimal comma. NaN when there is none, Infinity when it cannot be read. */
+const num = (text: string | undefined): number => (!text?.trim() || /^(null|none|nan)$/i.test(text.trim()) ? NaN : readNumber(text) ?? Infinity);
+
+/** The same for a known metric: "8,214" steps is not 8.2. */
+const numFor = (key: MetricKey, text: string | undefined): number => (metricOf(key).decimals === 0 && /^\s*\d{1,3}(,\d{3})+\s*$/.test(text ?? "") ? Infinity : num(text));
 
 function jsonField(text: string | undefined, key: string): number {
 	try {
@@ -155,7 +167,7 @@ const READERS: Reader[] = [
 		name: /\.csv$/i,
 		columns: ["date", "metric", "value"],
 		read(r, put) {
-			if (isMetric(r.metric) && r.value.trim()) put(r.date, r.metric, readNumber(r.value) ?? Infinity);
+			if (isMetric(r.metric)) put(r.date, r.metric, r[SURPLUS] ? Infinity : numFor(r.metric, r.value));
 		},
 	},
 ];
@@ -229,8 +241,10 @@ export function writeRows(rows: DataRow[]): string {
 }
 
 const readRow = (r: Record<string, string>): DataRow | null => {
-	const value = num(r.value);
-	return isDay(r.date ?? "") && isMetric(r.metric ?? "") && inRange(r.metric as MetricKey, value) ? { date: r.date, metric: r.metric as MetricKey, value } : null;
+	if (r[SURPLUS] || !isDay(r.date ?? "") || !isMetric(r.metric ?? "")) return null;
+	const key = r.metric as MetricKey;
+	const value = numFor(key, r.value);
+	return inRange(key, value) ? { date: r.date, metric: key, value } : null;
 };
 
 /** The rows of a data file the plugin wrote (or that has its columns). */
@@ -240,9 +254,17 @@ export function readRows(text: string): DataRow[] {
 
 /** The same, for a file that is about to be written again: anything not understood would be lost, so it is refused. */
 export function readAllRows(text: string): DataRow[] {
+	const header = parseCells(text)[0];
+	if (!header) return [];
+	const refuse = (line: number, why: string) => new Error(`Line ${line} of the data file ${why}. Correct it first; nothing was changed.`);
+	if (header.map((h) => h.trim()).sort().join() !== "date,metric,value") throw refuse(1, "does not name the columns date, metric and value");
+	const seen = new Map<string, number>();
 	return parseCsv(text).map((r, i) => {
-		const row = Object.keys(r).length === 3 ? readRow(r) : null;
-		if (!row) throw new Error(`Line ${i + 2} of the data file is not a date, metric and value that Anamnesis knows. Correct it first; nothing was changed.`);
+		const row = readRow(r);
+		if (!row) throw refuse(i + 2, "is not a date, metric and value that Anamnesis knows");
+		const key = `${row.date}|${row.metric}`;
+		if (seen.has(key) && seen.get(key) !== row.value) throw refuse(i + 2, "gives a second, different value for the same day");
+		seen.set(key, row.value);
 		return row;
 	});
 }

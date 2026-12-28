@@ -78,9 +78,10 @@ export class Store {
 		this.notify();
 	}
 
-	/** A data file changed outside this plugin, for example by a sync. */
+	/** A data file changed or arrived outside this plugin, for example by a sync. */
 	touched(path: string): void {
-		if (this.rows.has(path)) this.notify();
+		if (!this.index || !path.endsWith(".csv")) return;
+		if (this.rows.has(path) || this.people().some((p) => this.trackers(p.name).some((t) => t.data === path))) this.notify();
 	}
 
 	moved(path: string, oldPath: string): void {
@@ -343,8 +344,9 @@ export class Store {
 				fm.date = date;
 				for (const key of keys) {
 					const value = values[key];
-					if (value === undefined) delete fm[key];
-					else fm[key] = value;
+					// A value that could not be shown in the dialog was not emptied there either.
+					if (value !== undefined) fm[key] = value;
+					else if (m.values[key] !== undefined) delete fm[key];
 				}
 			}, `Corrected: ${measurementLine(values)}${note.trim() ? `\n\n${note.trim()}` : ""}`),
 		);

@@ -59,6 +59,11 @@ abstract class FormModal extends Modal {
 		this.submit = () => void run();
 	}
 
+	/** Nothing to save as the dialog is drawn now. */
+	protected noFooter(): void {
+		this.submit = () => undefined;
+	}
+
 	/** Which person it is for; only asked when there are more. */
 	protected personField(current: string, onPick: (name: string) => void, among = this.plugin.store.people()): void {
 		const people = among;
@@ -376,6 +381,7 @@ export class ImportModal extends FormModal {
 				return null;
 			});
 		} else {
+			this.noFooter();
 			const help = contentEl.createEl("details", { cls: "an-help" });
 			help.createEl("summary", { text: "Where do I get the zip?" });
 			const list = help.createEl("ul");

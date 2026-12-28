@@ -59,6 +59,7 @@ export default class Anamnesis extends Plugin {
 		this.registerEvent(this.app.workspace.on("layout-change", () => this.hideInView()));
 		this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.hideInView()));
 		this.app.workspace.onLayoutReady(() => {
+			this.registerEvent(this.app.vault.on("create", (file) => this.store.touched(file.path)));
 			void this.store.loadStyle().then(() => this.askDue(), (error) => fail("Could not read the Bubble Vault profile", error));
 		});
 		// A device that stays on for days asks again on a new day.
@@ -100,10 +101,9 @@ export default class Anamnesis extends Plugin {
 
 	private openFitnessTest(): void {
 		const today = dateKey(new Date());
-		const adults = this.store.people().filter((p) => isAdult(p.born, today));
-		const person = adults.find((p) => p.name === this.currentPerson()?.name) ?? adults[0];
-		if (person) new MeasureModal(this.app, this, person.name, true).open();
-		else if (this.store.people().length) new Notice("The fitness test is for adults.");
+		const person = this.currentPerson();
+		if (person && isAdult(person.born, today)) new MeasureModal(this.app, this, person.name, true).open();
+		else if (person) new Notice("The fitness test is for adults.");
 		else new PersonModal(this.app, this).open();
 	}
 
@@ -148,13 +148,13 @@ export default class Anamnesis extends Plugin {
 		for (const c of due) this.ask(c);
 	}
 
-	/** The view already asks about the person it shows; a notice would only cover it. */
+	/** The overview already asks about the person it shows; a notice would only cover it. */
 	private inView(person: string): boolean {
 		const current = this.currentPerson();
-		return !!current && samePerson(current.name, person) && this.app.workspace.getLeavesOfType(VIEW).some((leaf) => leaf.view.containerEl.isShown());
+		return !!current && samePerson(current.name, person) && this.app.workspace.getLeavesOfType(VIEW).some(({ view }) => view instanceof AnamnesisView && view.asks && view.containerEl.isShown());
 	}
 
-	private hideInView(): void {
+	hideInView(): void {
 		for (const [path, { notice, person }] of this.questions) {
 			if (!this.inView(person)) continue;
 			notice.hide();
@@ -165,6 +165,8 @@ export default class Anamnesis extends Plugin {
 	private askNow(): void {
 		const open = this.store.complaints().filter((c) => c.status === "active");
 		if (!open.length) new Notice("No open complaints.");
+		for (const { notice } of this.questions.values()) notice.hide();
+		this.questions.clear();
 		for (const c of open.slice(0, MAX_QUESTIONS)) this.ask(c);
 	}
 

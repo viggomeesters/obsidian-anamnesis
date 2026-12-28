@@ -53,6 +53,11 @@ export class AnamnesisView extends ItemView {
 		super(leaf);
 	}
 
+	/** Whether the questions of the person are on this tab. */
+	get asks(): boolean {
+		return this.tab === "overview";
+	}
+
 	getViewType(): string {
 		return VIEW;
 	}
@@ -87,6 +92,7 @@ export class AnamnesisView extends ItemView {
 		const { store } = this.plugin;
 		const today = dateKey(new Date());
 		this.day = today;
+		this.plugin.hideInView();
 		const people = store.people();
 		const person = findPerson(people, this.plugin.settings.person);
 		let data: Data | null = null;

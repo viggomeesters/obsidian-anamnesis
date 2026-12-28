@@ -103,7 +103,9 @@ test("a data file with a line that is not understood is not written again", () =
 	assert.equal(readAllRows("date,metric,value\n2026-03-14,steps,5\n").length, 1);
 	assert.deepEqual(readAllRows(""), []);
 	for (const line of ["14-03-2026,steps,5", "2026-03-14,mood,5", "2026-03-14,steps,"]) assert.throws(() => readAllRows(`date,metric,value\n${line}\n`), /Line 2/);
-	assert.throws(() => readAllRows("date,metric,value,note\n2026-03-14,steps,5,x\n"), /Line 2/);
+	for (const line of ["2026-03-14,weight,80,5", '2026-03-14,steps,"8,214"']) assert.throws(() => readAllRows(`date,metric,value\n${line}\n`), /Line 2/);
+	for (const text of ["date,metric,value,note\n2026-03-14,steps,5,x\n", "2026-03-14,steps,5\n"]) assert.throws(() => readAllRows(text), /Line 1/);
+	assert.throws(() => readAllRows("date,metric,value\n2026-03-14,steps,5\n2026-03-14,steps,6\n"), /Line 3/);
 });
 
 test("importing again adds and corrects, and never drops a known day", () => {
@@ -134,4 +136,14 @@ test("long series are averaged per block, short ones stay as they are", () => {
 	assert.ok(out.length <= 160);
 	assert.equal(out[0].value, 3);
 	assert.equal(thin(points.slice(0, 5)).length, 5);
+});
+
+test("what cannot be read in an import is counted, never guessed", async () => {
+	const loose = { name: "own.csv", loose: true, text: async () => 'date,metric,value\n2026-01-01,weight,80,5\n2026-01-02,steps,"8,214"\n2026-01-03,weight,"80,5"\n' };
+	const own = await readTrackerFiles([loose]);
+	assert.equal(own.skipped, 2);
+	assert.deepEqual(own.found[0].rows, [{ date: "2026-01-03", metric: "weight", value: 80.5 }]);
+	const scale = await readTrackerFiles(readZip(zip({ "weight.csv": 'Date,"Weight (kg)","Fat mass (kg)"\n2026-01-01 08:00:00,abc,\n2026-01-02 08:00:00,80,\n' })));
+	assert.equal(scale.skipped, 1);
+	assert.equal(scale.found[0].rows.length, 1);
 });
