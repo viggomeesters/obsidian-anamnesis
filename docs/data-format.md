@@ -2,7 +2,7 @@
 
 Every record is a Markdown note with properties. The `category` property makes it a record; the folder does not matter. A date is a day (`2026-03-14`), a month (`2026-03`) or a year (`2026`) where the table says so. A property that is missing is unknown.
 
-With a Bubble Vault profile each record is an event package, `<dossier>/YYYYMMDD-<slug>/YYYYMMDD-<slug>.md`, with the event properties of the vault itself. The date in the name is the first day the start can mean.
+Each record is an event package in the shape of Bubble Vault, also in a vault without it: `<dossier>/YYYYMMDD-<slug>/YYYYMMDD-<slug>.md`, with event properties and style classes. A Bubble Vault profile gives them the vault's own style and adds a Finder link on desktop, which holds the full path of the vault on that computer. The date in the name is the first day the start can mean.
 
 ## Person: `category: health-person`
 

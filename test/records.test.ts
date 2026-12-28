@@ -7,7 +7,7 @@ import { briefText } from "../src/brief.ts";
 import { parseUpdate, toComplaint, toMedication } from "../src/model.ts";
 import { parse } from "yaml";
 
-const place = { style: { ...DEFAULT_STYLE, author: "Sam" }, folder: "dossiers/anamnesis", base: "/home/sam/my vault", status: "" };
+const place = { style: { ...DEFAULT_STYLE, author: "Sam", profile: true }, folder: "dossiers/anamnesis", base: "/home/sam/my vault", status: "" };
 
 test("a new complaint is an event package note that reads back as the same complaint", () => {
 	const record = complaintRecord({ person: "Sam", name: "Neck pain", course: "one-time", area: "Neck", started: "2026-11-08", severity: 8, text: "One spot: sharp", checkin: "2026-11-14" }, "2026-11-12", "05:23");
@@ -16,6 +16,7 @@ test("a new complaint is an event package note that reads back as the same compl
 	assert.deepEqual([fm.type, fm.category, fm.event_date, fm.created], ["event", "health-complaint", "2026-11-08", "2026-11-12"]);
 	assert.equal(toComplaint("x", fm)?.severity, 8);
 	assert.match(text, /\[Finder\]\(file:\/\/\/home\/sam\/my%20vault\/dossiers\/anamnesis\/20261108-neck-pain\)/);
+	assert.ok(!recordText({ ...place, style: DEFAULT_STYLE }, record).includes("file://"), "no path on disk without a Bubble Vault profile");
 	assert.match(text, /> \*\*\[\[dossiers\/anamnesis\/anamnesis\|Anamnesis\]\]\*\*/);
 	assert.deepEqual(readBubbles(place.style, text).map(parseUpdate).map((u) => [u.update, u.severity, u.text]), [["started", 8, "One spot: sharp"]]);
 });
@@ -75,6 +76,9 @@ test("the brief lists facts with their note; only the agent version carries inst
 	assert.match(text, /## Earlier\n\n- \*\*Knee\*\*/);
 	assert.ok(!text.includes("Do not give a diagnosis"));
 	assert.ok(briefText(input, true).includes("Do not give a diagnosis"));
+	const body = new Map([["height" as const, [{ date: "2026-12-01", value: 90 }]], ["waist" as const, [{ date: "2026-12-01", value: 45 }]]]);
+	assert.ok(briefText({ ...input, series: body }, false).includes("Waist to height"));
+	assert.ok(!briefText({ ...input, series: body, person: { ...input.person, born: "2025-01-10" } }, false).includes("Waist to height"), "not for a child");
 });
 
 test("the background reads back without link marks, and is empty when there is none", () => {
