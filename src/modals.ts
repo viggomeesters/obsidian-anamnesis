@@ -5,13 +5,13 @@ import {
 	type Complaint, type Course, type Measurement, type Medication, type Person, type Update,
 } from "./model.ts";
 import { FITNESS_TESTS, inRange, METRICS, metric, type MetricKey } from "./metrics.ts";
-import { button, chips, dateField, fail, field, severityPicker, textArea, textInput } from "./ui.ts";
+import { actionNotice, button, chips, dateField, fail, field, severityPicker, textArea, textInput } from "./ui.ts";
 import { readTrackerFiles, SOURCE_LABEL, type Found } from "./trackers.ts";
 import { MAX_FILE, readZip, type SourceFile } from "./zip.ts";
 
 /** A dialog with a form: one save button, saving once, and staying open when saving fails. */
 abstract class FormModal extends Modal {
-	private busy = false;
+	protected busy = false;
 	/** Saves the form as it is drawn now. */
 	private submit: () => void = () => undefined;
 
@@ -37,9 +37,15 @@ abstract class FormModal extends Modal {
 
 	protected abstract draw(): void;
 
+	/** Cancel was chosen, unlike a dialog that is closed some other way. */
+	protected discard(): void {}
+
 	protected footer(label: string, save: () => Promise<string | null>): void {
 		const row = this.contentEl.createDiv({ cls: "an-footer" });
-		button(row, "Cancel", {}, () => this.close());
+		button(row, "Cancel", {}, () => {
+			this.discard();
+			this.close();
+		});
 		const submit = button(row, label, { cta: true }, () => void run());
 		const run = async () => {
 			if (this.busy) return;
@@ -203,14 +209,77 @@ export class ComplaintModal extends FormModal {
 	}
 }
 
+/** What was filled in when the dialog was closed without saving. */
+export interface Draft {
+	update: Update;
+	severity: number | null;
+	text: string;
+	ended: string;
+	endUnknown: boolean;
+}
+
 /** How is it going: one tap on the answer, details when wanted. */
 export class UpdateModal extends FormModal {
 	private update: Update;
-	private ended = dateKey(new Date());
+	/** Never filled in beforehand: a date nobody chose would be saved as the truth. */
+	private ended = "";
+	private endUnknown = false;
+	private readonly restored: boolean;
+	/** Saved or cancelled: nothing to keep. */
+	private settled = false;
 
 	constructor(app: App, plugin: Anamnesis, private readonly complaint: Complaint, update?: Update, private severity: number | null = null, private text = "") {
 		super(app, plugin);
-		this.update = update ?? (complaint.status === "active" ? "same" : answersFor(complaint)[0]);
+		const draft = plugin.drafts.get(complaint.path);
+		const kept = draft && [...answersFor(complaint), "note"].includes(draft.update) ? draft.update : undefined;
+		this.update = update ?? kept ?? (complaint.status === "active" ? "same" : answersFor(complaint)[0]);
+		this.restored = !!draft;
+		if (!draft) return;
+		this.severity ??= draft.severity;
+		this.ended = draft.ended;
+		this.endUnknown = draft.endUnknown;
+		const known = !text || draft.text === text || draft.text.endsWith(`\n\n${text}`);
+		this.text = known ? draft.text : `${draft.text}\n\n${text}`;
+	}
+
+	onOpen(): void {
+		// On a small screen it would lie over the buttons.
+		this.plugin.unsaved?.hide();
+		super.onOpen();
+	}
+
+	private settle(): void {
+		this.settled = true;
+		this.plugin.drafts.delete(this.complaint.path);
+	}
+
+	protected discard(): void {
+		if (!this.busy) this.settle();
+	}
+
+	/** Stays open while it is being saved: only then is it known whether the text is safe. */
+	close(): void {
+		if (!this.busy || this.settled) super.close();
+	}
+
+	onClose(): void {
+		super.onClose();
+		if (this.settled) return;
+		const { complaint, plugin, update, severity, text, ended, endUnknown } = this;
+		if (!text.trim()) {
+			plugin.drafts.delete(complaint.path);
+			return;
+		}
+		const draft: Draft = { update, severity, text, ended, endUnknown };
+		plugin.drafts.set(complaint.path, draft);
+		plugin.unsaved?.hide();
+		plugin.unsaved = actionNotice(`Not saved yet. Your text about ${complaint.name} is kept until you close Obsidian.`, "Continue", () => {
+			// By now it may have been saved, renamed or changed.
+			const path = [...plugin.drafts].find(([, d]) => d === draft)?.[0];
+			const now = plugin.store.complaints().find((c) => c.path === path);
+			if (now) new UpdateModal(this.app, plugin, now).open();
+			else new Notice("There is nothing left to save here.");
+		});
 	}
 
 	protected draw(): void {
@@ -218,6 +287,7 @@ export class UpdateModal extends FormModal {
 		contentEl.empty();
 		const gone = this.update === "gone";
 		this.setTitle(`How is it: ${complaint.name}`);
+		if (this.restored) contentEl.createEl("p", { cls: "an-field-help", text: "This is what you typed before and did not save. Cancel throws it away." });
 		const row = contentEl.createDiv({ cls: "an-answers" });
 		for (const answer of [...new Set<Update>([...answersFor(complaint), "note"])]) {
 			const info = UPDATE_INFO[answer];
@@ -229,14 +299,22 @@ export class UpdateModal extends FormModal {
 				this.draw();
 			});
 		}
-		if (gone) dateField(field(contentEl, "Since when is it gone", "A guess is fine."), this.ended, [0, 1, 3, 7, 14], true, (v) => (this.ended = v));
+		if (gone) dateField(field(contentEl, "Since when is it gone", "A guess is fine."), this.ended, [0, 1, 3, 7, 14], true, (v) => (this.ended = v), { chosen: this.endUnknown, onChange: (v) => (this.endUnknown = v) });
 		else if (this.update !== "note") severityPicker(field(contentEl, "How bad is it now", complaint.severity === null ? "" : `Last time ${complaint.severity}/10.`), this.severity, (v) => (this.severity = v));
 		const area = textArea(field(contentEl, "Note"), gone ? "What helped, if you know" : "Optional", "Note", (v) => (this.text = v));
 		area.value = this.text;
 		this.footer("Save", async () => {
 			if (this.update === "note" && !this.text.trim()) return "Type a note first.";
-			await this.plugin.store.update(complaint.path, { update: this.update, severity: this.severity, text: this.text, ended: gone ? this.ended : undefined });
-			new Notice(gone ? `${complaint.name} is closed.` : "Saved.");
+			if (gone && !this.ended && !this.endUnknown) return "Choose since when it is gone, or \"Don't know\".";
+			// What is typed or tapped from here on would not be in it.
+			contentEl.inert = true;
+			try {
+				await this.plugin.store.update(complaint.path, { update: this.update, severity: this.severity, text: this.text, ended: gone ? (this.endUnknown ? null : this.ended) : undefined });
+			} finally {
+				contentEl.inert = false;
+			}
+			this.settle();
+			this.plugin.saved(complaint, this.update);
 			return null;
 		});
 	}

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+
+- "Don't know" as an answer to since when a complaint is gone.
+- The message after saving opens the complaint, and says where a closed one went.
+
+### Fixed
+
+- Text typed in the "How is it" dialog is kept when that dialog closes without saving.
+- "Gone" no longer fills in today as the end by itself.
+
 ## [0.1.0] - 2026-12-28
 
 ### Added
