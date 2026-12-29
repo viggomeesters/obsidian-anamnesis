@@ -255,8 +255,8 @@ export interface UpdateInput {
 	update: Update;
 	severity: number | null;
 	text: string;
-	/** For "gone": the day it was over, which may lie before today. */
-	ended?: string;
+	/** For "gone": the day it was over, which may lie before today; null when nobody knows. */
+	ended?: string | null;
 }
 
 /** Applies an update to the properties of a complaint note. */
@@ -270,12 +270,15 @@ export function applyUpdate(fm: Frontmatter, input: UpdateInput, today: string):
 	if (update === "note") return;
 	fm.trend = update;
 	if (update === "gone") {
-		const ended = input.ended ?? "";
-		if (!isPartialDate(ended)) throw new Error("Fill in since when it is gone: a day, a month (2024-06) or a year (2019).");
-		if (firstDay(ended) > today) throw new Error("The end date lies in the future.");
-		if (lastDay(ended) < firstDay(now.started)) throw new Error("The end date lies before the start.");
+		if (input.ended === null) delete fm.ended;
+		else {
+			const ended = input.ended ?? "";
+			if (!isPartialDate(ended)) throw new Error("Fill in since when it is gone: a day, a month (2024-06) or a year (2019).");
+			if (firstDay(ended) > today) throw new Error("The end date lies in the future.");
+			if (lastDay(ended) < firstDay(now.started)) throw new Error("The end date lies before the start.");
+			fm.ended = ended;
+		}
 		fm.status = "resolved";
-		fm.ended = ended;
 		fm.severity = 0;
 		delete fm.checkin;
 	} else if (update === "calm") {
@@ -299,8 +302,8 @@ export function dueCheckins(complaints: Complaint[], today: string): Complaint[]
 export function updateLine(input: UpdateInput): string {
 	const info = UPDATE_INFO[input.update];
 	const parts = [`${info.emoji} ${info.label}`];
-	if (input.update === "gone" && input.ended) parts.push(`since ${showDate(input.ended)}`);
-	else if (input.severity !== null && input.update !== "gone") parts.push(`${input.severity}/10`);
+	if (input.update === "gone") parts.push(input.ended ? `since ${showDate(input.ended)}` : "end not known");
+	else if (input.severity !== null) parts.push(`${input.severity}/10`);
 	return parts.join(" · ");
 }
 

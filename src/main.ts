@@ -1,12 +1,12 @@
 import { Notice, Platform, Plugin, setIcon } from "obsidian";
-import { BriefModal, ComplaintModal, findPerson, ImportModal, MeasureModal, MedicationModal, PersonModal, UpdateModal } from "./modals.ts";
+import { BriefModal, ComplaintModal, findPerson, ImportModal, MeasureModal, MedicationModal, PersonModal, UpdateModal, type Draft } from "./modals.ts";
 import { answersFor, dateKey, dueCheckins, isAdult, samePerson, showPeriod, UPDATE_INFO, type Complaint, type Person, type Update } from "./model.ts";
 import { AnamnesisSettingTab, normalizeSettings, type Settings } from "./settings.ts";
 import { Store } from "./store.ts";
 import { AnamnesisView, VIEW } from "./view.ts";
 import { insights } from "./insights.ts";
 import { briefText } from "./brief.ts";
-import { fail } from "./ui.ts";
+import { actionNotice, fail } from "./ui.ts";
 
 const ASKED = "anamnesis-asked";
 /** More questions at once would only be clicked away, and cover a phone. */
@@ -17,6 +17,8 @@ const stateOf = (c: Complaint) => [c.status, c.updated, c.trend, c.checkin, c.se
 export default class Anamnesis extends Plugin {
 	settings: Settings = normalizeSettings(null);
 	store!: Store;
+	/** Answers that were typed and not saved, by complaint. */
+	readonly drafts = new Map<string, Draft>();
 	/** The questions on screen, by complaint, with what was known when they were asked. */
 	private readonly questions = new Map<string, { notice: Notice; el: HTMLElement; person: string; state: string; byCommand: boolean }>();
 
@@ -44,7 +46,12 @@ export default class Anamnesis extends Plugin {
 		this.registerEvent(this.app.metadataCache.on("changed", (file, _data, cache) => this.store.changed(file.path, cache.frontmatter)));
 		this.registerEvent(this.app.vault.on("modify", (file) => this.store.touched(file.path)));
 		this.registerEvent(this.app.vault.on("delete", (file) => this.store.changed(file.path, undefined)));
-		this.registerEvent(this.app.vault.on("rename", (file, oldPath) => this.store.moved(file.path, oldPath)));
+		this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
+			const draft = this.drafts.get(oldPath);
+			if (draft) this.drafts.set(file.path, draft);
+			this.drafts.delete(oldPath);
+			this.store.moved(file.path, oldPath);
+		}));
 		// The first time every note is known, also after a start with a cold cache.
 		let resolved = false;
 		this.registerEvent(
@@ -92,11 +99,29 @@ export default class Anamnesis extends Plugin {
 		this.hideInView();
 	}
 
-	async openView(): Promise<void> {
+	async openView(): Promise<AnamnesisView | null> {
 		const { workspace } = this.app;
 		const leaf = workspace.getLeavesOfType(VIEW)[0] ?? workspace.getLeaf("tab");
 		await leaf.setViewState({ type: VIEW, active: true });
 		await workspace.revealLeaf(leaf);
+		return leaf.view instanceof AnamnesisView ? leaf.view : null;
+	}
+
+	/** Says what was saved, and where the complaint is now. */
+	saved(c: Complaint, update: Update): void {
+		const what = update === "gone" ? `${c.name} is closed. You find it under Complaints, in the list Earlier.` : update === "note" ? `Note on ${c.name} saved.` : `${c.name}: ${UPDATE_INFO[update].label.toLowerCase()}. Saved.`;
+		actionNotice(what, "Open", () => void this.openComplaint(c.path));
+	}
+
+	private async openComplaint(path: string): Promise<void> {
+		const c = this.store.complaints().find((x) => x.path === path);
+		if (!c) {
+			new Notice("This complaint is no longer here.");
+			return;
+		}
+		this.choosePerson(c.person);
+		const view = await this.openView();
+		view?.show(c);
 	}
 
 	private openFitnessTest(): void {
@@ -211,14 +236,14 @@ export default class Anamnesis extends Plugin {
 		}
 	}
 
-	/** Better, same and worse are saved at once; "gone" first asks since when. */
+	/** Better, same and worse are saved at once, unless there is unsaved text; "gone" first asks since when. */
 	answer(c: Complaint, update: Update): void {
-		if (update === "gone" || update === "note" || update === "flare") {
+		if (update === "gone" || update === "note" || update === "flare" || this.drafts.has(c.path)) {
 			new UpdateModal(this.app, this, c, update).open();
 			return;
 		}
 		this.store.update(c.path, { update, severity: null, text: "" }).then(
-			() => new Notice(`${c.name}: ${UPDATE_INFO[update].label.toLowerCase()}. Saved.`),
+			() => this.saved(c, update),
 			(error) => fail("Could not save", error),
 		);
 	}

@@ -38,6 +38,16 @@ test("gone closes a complaint with the day it was over", () => {
 	assert.equal(updateText({ update: "gone", severity: null, text: "Slept on it", ended: "2026-11-22" }), "✅ Gone · since 22 Nov 2026\n\nSlept on it");
 });
 
+test("gone without knowing since when closes without an end, never with today", () => {
+	const props = fm({ checkin: "2026-11-12", ended: "2020" });
+	const input = { update: "gone", severity: null, text: "Long over", ended: null } as const;
+	applyUpdate(props, input, "2026-11-30");
+	assert.deepEqual([props.status, "ended" in props, props.checkin], ["resolved", false, undefined]);
+	assert.equal(showPeriod(complaint("a", props), "2026-12-28"), "8 Nov 2026, end not known");
+	const logged = parseUpdate({ date: "2026-11-30", time: null, text: updateText(input) });
+	assert.deepEqual([logged.update, logged.line, logged.text], ["gone", "Gone · end not known", "Long over"]);
+});
+
 test("an end before the start or in the future is refused and changes nothing about the status", () => {
 	for (const ended of [undefined, "", "2026-11-01", "2026-12-05", "2026-1"]) {
 		const props = fm();

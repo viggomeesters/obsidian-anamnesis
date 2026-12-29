@@ -50,6 +50,15 @@ export function button(parent: HTMLElement, text: string, options: { cta?: boole
 	return el;
 }
 
+/** A message with one thing to do about it. */
+export function actionNotice(text: string, label: string, run: () => void): void {
+	const body = createFragment();
+	const el = body.createDiv({ cls: "an-notice" });
+	el.createDiv({ text });
+	button(el, label, {}, run);
+	new Notice(body, 10000);
+}
+
 /** 0 to 10 as a row of buttons; tapping the chosen one clears it. */
 export function severityPicker(parent: HTMLElement, value: number | null, onPick: (value: number | null) => void): void {
 	const row = parent.createDiv({ cls: "an-severity", attr: { role: "group", "aria-label": "How bad, 0 to 10" } });
@@ -70,15 +79,18 @@ export function severityPicker(parent: HTMLElement, value: number | null, onPick
 	ends.createSpan({ text: "Unbearable" });
 }
 
-/** A date with quick picks; `partial` also takes only a month or a year. */
-export function dateField(parent: HTMLElement, value: string, quick: number[], partial: boolean, onChange: (value: string) => void): void {
+/** A date with quick picks; `partial` also takes only a month or a year, `unknown` adds the answer that nobody knows. */
+export function dateField(parent: HTMLElement, value: string, quick: number[], partial: boolean, onChange: (value: string) => void, unknown?: { chosen: boolean; onChange: (chosen: boolean) => void }): void {
 	const el = parent.createDiv({ cls: "an-date" });
 	const today = dateKey(new Date());
 	let current = value;
 	let loose = current !== "" && current.length < 10;
-	const set = (next: string) => {
+	let nobodyKnows = unknown?.chosen ?? false;
+	const set = (next: string, isUnknown = false) => {
 		current = next;
+		nobodyKnows = isUnknown;
 		onChange(next);
+		unknown?.onChange(isUnknown);
 	};
 	const draw = () => {
 		el.empty();
@@ -91,6 +103,14 @@ export function dateField(parent: HTMLElement, value: string, quick: number[], p
 				chip.addEventListener("click", () => {
 					loose = false;
 					set(day);
+					draw();
+				});
+			}
+			if (unknown) {
+				const chip = row.createEl("button", { cls: "an-chip", text: "Don't know", attr: { type: "button", "aria-pressed": String(nobodyKnows) } });
+				chip.addEventListener("click", () => {
+					loose = false;
+					set("", !nobodyKnows);
 					draw();
 				});
 			}

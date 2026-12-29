@@ -12,7 +12,7 @@ A sore neck is written down on the day it hurts and never closed. Two years late
 
 ## What it does
 
-- **Complaints that open and close.** One-time (a cut), recurring (a neck that comes back) or chronic (eczema that flares up and calms down). When it is time, a small question appears: *Gone*, *Better*, *Same* or *Worse*. One tap and it is saved. "Gone" asks since when, and a guess is fine.
+- **Complaints that open and close.** One-time (a cut), recurring (a neck that comes back) or chronic (eczema that flares up and calms down). When it is time, a small question appears: *Gone*, *Better*, *Same* or *Worse*. One tap and it is saved. "Gone" asks since when; a guess is fine, and so is not knowing.
 - **Every time it came back.** Complaints with the same name belong together, and a timeline shows your years at a glance.
 - **Measurements.** Weight, waist, blood pressure, temperature and more. BMI and waist to height follow by themselves.
 - **A fitness test, twice a year.** Seven short tests that say something about healthy ageing: push-ups, sit and rise, sit and reach, balance with your eyes closed, reaction time, grip strength and waist to height.

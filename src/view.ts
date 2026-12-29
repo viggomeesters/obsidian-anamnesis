@@ -29,6 +29,9 @@ type Tab = (typeof TABS)[number]["id"];
 const RANGES = [{ value: "90", label: "3 months" }, { value: "365", label: "1 year" }, { value: "1095", label: "3 years" }, { value: "all", label: "All" }] as const;
 type Range = (typeof RANGES)[number]["value"];
 
+/** The card of the episodes that are over. */
+const groupKey = (name: string) => `group:${name.toLowerCase()}`;
+
 /** What one drawing of the view needs, read once. */
 interface Data {
 	person: Person;
@@ -44,6 +47,8 @@ export class AnamnesisView extends ItemView {
 	private range: Range = "365";
 	private readonly opened = new Set<string>();
 	private showAllMeasurements = false;
+	/** The card to scroll to in the next drawing. */
+	private target = "";
 	private unsubscribe: (() => void) | null = null;
 	/** Counts drawings, so a slow one never lands over a newer one. */
 	private turn = 0;
@@ -121,6 +126,16 @@ export class AnamnesisView extends ItemView {
 			else this.medicationTab(body, data);
 		}
 		contentEl.scrollTop = scroll;
+		if (this.target) contentEl.findAll(".an-card").find((el) => el.dataset.key === this.target)?.scrollIntoView({ block: "center" });
+		this.target = "";
+	}
+
+	/** Opens the card of a complaint. */
+	show(c: Complaint): void {
+		this.target = c.status === "resolved" ? groupKey(c.name) : c.path;
+		this.opened.add(this.target);
+		this.tab = "complaints";
+		void this.render();
 	}
 
 	private welcome(page: HTMLElement): void {
@@ -319,7 +334,7 @@ export class AnamnesisView extends ItemView {
 
 	/** An open or chronic complaint: a line, and its story when tapped. */
 	private complaintCard(parent: HTMLElement, c: Complaint, today: string): void {
-		const el = parent.createDiv({ cls: "an-card" });
+		const el = parent.createDiv({ cls: "an-card", attr: { "data-key": c.path } });
 		const open = this.opened.has(c.path);
 		const top = el.createEl("button", { cls: "an-card-top", attr: { type: "button", "aria-expanded": String(open) } });
 		const words = top.createDiv({ cls: "an-card-words" });
@@ -397,8 +412,8 @@ export class AnamnesisView extends ItemView {
 	/** Complaints that are over, one card per complaint with its episodes. */
 	private group(parent: HTMLElement, g: ComplaintGroup, data: Data): void {
 		const past = g.episodes.filter((e) => e.status === "resolved");
-		const el = parent.createDiv({ cls: "an-card" });
-		const key = `group:${g.name.toLowerCase()}`;
+		const key = groupKey(g.name);
+		const el = parent.createDiv({ cls: "an-card", attr: { "data-key": key } });
 		const open = this.opened.has(key);
 		const top = el.createEl("button", { cls: "an-card-top", attr: { type: "button", "aria-expanded": String(open) } });
 		const words = top.createDiv({ cls: "an-card-words" });
