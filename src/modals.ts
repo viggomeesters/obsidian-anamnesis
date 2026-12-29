@@ -306,7 +306,13 @@ export class UpdateModal extends FormModal {
 		this.footer("Save", async () => {
 			if (this.update === "note" && !this.text.trim()) return "Type a note first.";
 			if (gone && !this.ended && !this.endUnknown) return "Choose since when it is gone, or \"Don't know\".";
-			await this.plugin.store.update(complaint.path, { update: this.update, severity: this.severity, text: this.text, ended: gone ? (this.endUnknown ? null : this.ended) : undefined });
+			// What is typed or tapped from here on would not be in it.
+			contentEl.inert = true;
+			try {
+				await this.plugin.store.update(complaint.path, { update: this.update, severity: this.severity, text: this.text, ended: gone ? (this.endUnknown ? null : this.ended) : undefined });
+			} finally {
+				contentEl.inert = false;
+			}
 			this.settle();
 			this.plugin.saved(complaint, this.update);
 			return null;
