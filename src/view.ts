@@ -131,8 +131,8 @@ export class AnamnesisView extends ItemView {
 	}
 
 	/** Opens the card of a complaint. */
-	show(c: Complaint): void {
-		this.target = c.status === "resolved" ? groupKey(c.name) : c.path;
+	show(c: Complaint, closed: boolean): void {
+		this.target = closed ? groupKey(c.name) : c.path;
 		this.opened.add(this.target);
 		this.tab = "complaints";
 		void this.render();

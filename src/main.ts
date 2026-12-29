@@ -19,6 +19,8 @@ export default class Anamnesis extends Plugin {
 	store!: Store;
 	/** Answers that were typed and not saved, by complaint. */
 	readonly drafts = new Map<string, Draft>();
+	/** The message that offers to go on with one. */
+	unsaved: Notice | null = null;
 	/** The questions on screen, by complaint, with what was known when they were asked. */
 	private readonly questions = new Map<string, { notice: Notice; el: HTMLElement; person: string; state: string; byCommand: boolean }>();
 
@@ -74,6 +76,7 @@ export default class Anamnesis extends Plugin {
 	}
 
 	onunload(): void {
+		this.unsaved?.hide();
 		for (const { notice } of this.questions.values()) notice.hide();
 		this.store.unload();
 	}
@@ -110,10 +113,10 @@ export default class Anamnesis extends Plugin {
 	/** Says what was saved, and where the complaint is now. */
 	saved(c: Complaint, update: Update): void {
 		const what = update === "gone" ? `${c.name} is closed. You find it under Complaints, in the list Earlier.` : update === "note" ? `Note on ${c.name} saved.` : `${c.name}: ${UPDATE_INFO[update].label.toLowerCase()}. Saved.`;
-		actionNotice(what, "Open", () => void this.openComplaint(c.path));
+		actionNotice(what, "Open", () => void this.openComplaint(c.path, update === "gone"));
 	}
 
-	private async openComplaint(path: string): Promise<void> {
+	private async openComplaint(path: string, closed: boolean): Promise<void> {
 		const c = this.store.complaints().find((x) => x.path === path);
 		if (!c) {
 			new Notice("This complaint is no longer here.");
@@ -121,7 +124,8 @@ export default class Anamnesis extends Plugin {
 		}
 		this.choosePerson(c.person);
 		const view = await this.openView();
-		view?.show(c);
+		// Just closed: the index may not know it yet.
+		view?.show(c, closed || c.status === "resolved");
 	}
 
 	private openFitnessTest(): void {

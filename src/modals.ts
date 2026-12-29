@@ -238,13 +238,28 @@ export class UpdateModal extends FormModal {
 		this.severity ??= draft.severity;
 		this.ended = draft.ended;
 		this.endUnknown = draft.endUnknown;
-		if (!draft.text.endsWith(text)) this.text = `${draft.text}\n\n${text}`;
-		else this.text = draft.text;
+		const known = !text || draft.text === text || draft.text.endsWith(`\n\n${text}`);
+		this.text = known ? draft.text : `${draft.text}\n\n${text}`;
+	}
+
+	onOpen(): void {
+		// On a small screen it would lie over the buttons.
+		this.plugin.unsaved?.hide();
+		super.onOpen();
+	}
+
+	private settle(): void {
+		this.settled = true;
+		this.plugin.drafts.delete(this.complaint.path);
 	}
 
 	protected discard(): void {
-		this.settled = true;
-		this.plugin.drafts.delete(this.complaint.path);
+		if (!this.busy) this.settle();
+	}
+
+	/** Stays open while it is being saved: only then is it known whether the text is safe. */
+	close(): void {
+		if (!this.busy || this.settled) super.close();
 	}
 
 	onClose(): void {
@@ -255,9 +270,16 @@ export class UpdateModal extends FormModal {
 			plugin.drafts.delete(complaint.path);
 			return;
 		}
-		plugin.drafts.set(complaint.path, { update, severity, text, ended, endUnknown });
-		// Closed while it is being saved: the result of that says enough.
-		if (!this.busy) actionNotice(`Not saved yet. Your text about ${complaint.name} is kept until you close Obsidian.`, "Continue", () => new UpdateModal(this.app, plugin, complaint, update).open());
+		const draft: Draft = { update, severity, text, ended, endUnknown };
+		plugin.drafts.set(complaint.path, draft);
+		plugin.unsaved?.hide();
+		plugin.unsaved = actionNotice(`Not saved yet. Your text about ${complaint.name} is kept until you close Obsidian.`, "Continue", () => {
+			// By now it may have been saved, renamed or changed.
+			const path = [...plugin.drafts].find(([, d]) => d === draft)?.[0];
+			const now = plugin.store.complaints().find((c) => c.path === path);
+			if (now) new UpdateModal(this.app, plugin, now).open();
+			else new Notice("There is nothing left to save here.");
+		});
 	}
 
 	protected draw(): void {
@@ -285,7 +307,7 @@ export class UpdateModal extends FormModal {
 			if (this.update === "note" && !this.text.trim()) return "Type a note first.";
 			if (gone && !this.ended && !this.endUnknown) return "Choose since when it is gone, or \"Don't know\".";
 			await this.plugin.store.update(complaint.path, { update: this.update, severity: this.severity, text: this.text, ended: gone ? (this.endUnknown ? null : this.ended) : undefined });
-			this.discard();
+			this.settle();
 			this.plugin.saved(complaint, this.update);
 			return null;
 		});

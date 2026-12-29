@@ -51,12 +51,12 @@ export function button(parent: HTMLElement, text: string, options: { cta?: boole
 }
 
 /** A message with one thing to do about it. */
-export function actionNotice(text: string, label: string, run: () => void): void {
+export function actionNotice(text: string, label: string, run: () => void): Notice {
 	const body = createFragment();
 	const el = body.createDiv({ cls: "an-notice" });
 	el.createDiv({ text });
 	button(el, label, {}, run);
-	new Notice(body, 10000);
+	return new Notice(body, 10000);
 }
 
 /** 0 to 10 as a row of buttons; tapping the chosen one clears it. */

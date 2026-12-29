@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Fixed
 
-- Text typed about a complaint is kept when the dialog closes without saving.
+- Text typed in the "How is it" dialog is kept when that dialog closes without saving.
 - "Gone" no longer fills in today as the end by itself.
 
 ## [0.1.0] - 2026-12-28
