@@ -1,6 +1,6 @@
 # Releasing
 
-A release is made by the maintainer, or by an agent the maintainer has asked to release. GitHub Actions is not used for now, so a release is made locally with `scripts/release-local.sh`.
+A release is made by the maintainer, or by an agent working for the maintainer. Every finished change that users notice is released right after it is merged, without asking first (maintainer's decision, 1 January 2027): a very large change raises the first number, a new function or another way of working the second, a small change or fix the third. GitHub Actions is not used for now, so a release is made locally with `scripts/release-local.sh`.
 
 1. Set the same version in `manifest.json` and `package.json` (and so in `package-lock.json`), add it to `versions.json` with its `minAppVersion`, and move the `[Unreleased]` notes in `CHANGELOG.md` under the new version and date.
 2. Run `./scripts/check.sh` and merge the change through a pull request.
